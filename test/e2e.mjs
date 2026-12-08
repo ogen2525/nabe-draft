@@ -1,0 +1,127 @@
+// ローカルお試しモードで3人が1ゲームを通す E2E テスト。実行: node test/e2e.mjs
+import { createRequire } from 'node:module';
+const { chromium } = createRequire(import.meta.url)('playwright');
+import { spawn } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PORT = 8765;
+const shots = path.join(root, 'test/shots');
+mkdirSync(shots, { recursive: true });
+const server = spawn('python3', ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1'], { cwd: root, stdio: 'ignore' });
+await new Promise((r) => setTimeout(r, 800));
+const base = `http://127.0.0.1:${PORT}/?local=1&pid=`;
+
+const browser = await chromium.launch();
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+const errors = [];
+async function open(pid, hash = '') {
+  const p = await ctx.newPage();
+  p.on('pageerror', (e) => errors.push(`${pid}: ${e.message}`));
+  p.on('console', (m) => { if (m.type() === 'error') errors.push(`${pid}: ${m.text()}`); });
+  await p.goto(base + pid + hash);
+  return p;
+}
+const shot = (p, name) => p.screenshot({ path: path.join(shots, name + '.png'), fullPage: true });
+async function pick(p, name) {
+  await p.locator('button.ing', { hasText: name }).click();
+  await p.locator('.dock button.primary', { hasText: '指名する' }).click();
+}
+async function closeReveal(p) {
+  await p.locator('#overlay').waitFor({ state: 'visible' });
+  await p.locator('#overlay button:not([disabled])').click({ timeout: 5000 });
+  await p.locator('#overlay').waitFor({ state: 'hidden' });
+}
+
+try {
+  // ロビー
+  const A = await open('A');
+  await A.locator('#nm').fill('たろう');
+  await A.getByRole('button', { name: '部屋を作る' }).click();
+  await A.waitForFunction(() => location.hash.length === 5);
+  const code = (await A.evaluate(() => location.hash));
+  console.log('room', code);
+  const B = await open('B', code);
+  await B.getByLabel('ニックネーム').fill('はなこ');
+  await B.getByRole('button', { name: '参加する' }).click();
+  const C = await open('C', code);
+  await C.getByLabel('ニックネーム').fill('<b>じろう</b>');
+  await C.getByRole('button', { name: '参加する' }).click();
+  await A.getByText('参加者（3/8）').waitFor();
+  assert.equal(await A.locator('b', { hasText: 'じろう' }).count(), 0, 'name must not be rendered as HTML');
+  await A.getByText('<b>じろう</b>').waitFor();
+
+  await B.getByLabel('追加する具材').fill('チョコ');
+  await B.getByRole('button', { name: '追加', exact: true }).click();
+  await A.getByText('チョコ').first().waitFor();
+  for (let i = 0; i < 3; i++) { await A.getByRole('button', { name: '減らす' }).click(); await A.waitForTimeout(80); }
+  await B.getByText('2個').waitFor();
+  await shot(A, '1-lobby');
+  await A.getByRole('button', { name: 'ドラフト会議を始める' }).click();
+
+  // 第1巡：A と B が白菜でかぶる
+  for (const p of [A, B, C]) await p.getByText('第1巡 / 全2巡').waitFor();
+  await pick(A, '白菜'); await pick(B, '白菜');
+  await shot(A, '2-draft');
+  await pick(C, 'チョコ');
+  await A.locator('.contest').waitFor();
+  await shot(A, '3-lottery');
+  await A.locator('.contest.done').waitFor();
+  await shot(A, '3b-lottery-done');
+  for (const p of [A, B, C]) await closeReveal(p);
+  const aLost = await A.getByText('抽選に外れました').count();
+  const bLost = await B.getByText('抽選に外れました').count();
+  assert.equal(aLost + bLost, 1, 'exactly one loser');
+  assert.equal(await C.getByText('他の人の再指名を待っています').count(), 1);
+  const loser = aLost ? A : B;
+  assert.equal(await loser.locator('button.ing', { hasText: '白菜' }).count(), 0, 'taken item not pickable');
+  await pick(loser, '豚バラ');
+  for (const p of [A, B, C]) await closeReveal(p);
+
+  // 第2巡：途中で C がリロード
+  for (const p of [A, B, C]) await p.getByText('第2巡 / 全2巡').waitFor();
+  await pick(A, 'えび'); await pick(B, 'かに');
+  await C.reload();
+  await C.getByText('第2巡 / 全2巡').waitFor();
+  assert.equal(await C.locator('.nabe .chip', { hasText: 'チョコ' }).count(), 1, 'C keeps seat after reload');
+  await pick(C, '餅');
+  for (const p of [A, B, C]) await closeReveal(p);
+
+  // 命名
+  for (const [p, n] of [[A, 'たろう鍋'], [B, 'はなこ鍋'], [C, '']]) {
+    await p.getByLabel('鍋の名前').fill(n);
+    await p.getByRole('button', { name: 'この名前で決定' }).click();
+  }
+  // 投票
+  await A.getByText('食べたい鍋に投票').waitFor();
+  await shot(A, '4-voting');
+  assert.equal(await A.locator('button.pot-card', { hasText: 'たろう鍋' }).count(), 0, 'cannot vote own pot');
+  await A.locator('button.pot-card', { hasText: 'はなこ鍋' }).click();
+  await B.locator('button.pot-card', { hasText: 'たろう鍋' }).click();
+  await C.locator('button.pot-card', { hasText: 'たろう鍋' }).click();
+  for (const p of [A, B, C]) await p.getByText('結果発表').waitFor();
+  assert.equal(await A.locator('.winner h2').textContent(), 'たろう鍋');
+  assert.equal(await A.locator('.rank').count(), 3);
+  await C.getByText('<b>じろう</b>の鍋').first().waitFor();
+  await shot(A, '5-result');
+
+  // 開始後の新規参加は拒否 → もう一回でロビーへ
+  const D = await open('D', code);
+  await D.getByText('このゲームは進行中のため参加できません').waitFor();
+  await A.getByRole('button', { name: '同じメンバーでもう一回' }).click();
+  await B.getByText('ホストが開始するのを待っています').waitFor();
+  await D.getByRole('button', { name: '参加する' }).waitFor();
+
+  assert.deepEqual(errors, []);
+  console.log('E2E PASS');
+} catch (e) {
+  console.error('E2E FAIL', e);
+  console.error(errors);
+  process.exitCode = 1;
+} finally {
+  await browser.close();
+  server.kill();
+}
