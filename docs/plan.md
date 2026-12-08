@@ -110,3 +110,18 @@
 **Files:** Create `README.md`（Firebase プロジェクト作成 → Realtime Database 作成 → ルール貼り付け → Webアプリ登録 → `js/config.js` に貼る → GitHub リポジトリ作成 → Pages 有効化。Spark のままでよいことを明記）、`database.rules.json`
 
 - [ ] **Step 1:** 書く、commit
+
+---
+## 追加タスク（写真）
+
+### Task 6: 定番具材の写真
+**Files:** Create `tools/fetch-photos.mjs`（開発用。Commons API で候補を検索し、ライセンスで絞り込んで、320px のサムネイルを `img/ingredients/pNN.jpg` に保存）、`js/photos.js`（`PRESET_PHOTOS: { [name]: { src, author, license, page } }`）、`credits.html`
+- [ ] 候補を集め、コンタクトシートを目視で確認し、ふさわしくないものを差し替える
+- [ ] 画面の具材カードとチップで、写真があれば `<img>`、なければ絵文字を表示する
+- [ ] E2E が通ることを確認し、写真入りのスクショを目視で確認する
+
+### Task 7: オリジナル具材の写真アップロード
+**Interfaces:** `Backend.setPhoto(code, iid, dataUrl): Promise<void>`、`Backend.subscribePhotos(code, cb: (map)=>void): () => void`。`js/image.js` に `resizeToDataUrl(file, size=240, quality=0.72): Promise<string>`（中央を正方形に切り抜いて JPEG にする）
+- [ ] ロビーの追加フォームに「📷 写真」（`<input type=file accept=image/* capture=environment>`）を付け、プレビューを出す。追加後、その具材の iid に写真を保存する
+- [ ] ルールに `photos/$code/$iid` を追加する
+- [ ] E2E：画像ファイルを付けて追加すると、ほかのページに `<img>` が表示される
