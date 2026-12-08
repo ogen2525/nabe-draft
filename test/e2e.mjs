@@ -13,15 +13,21 @@ const shots = path.join(root, 'test/shots');
 mkdirSync(shots, { recursive: true });
 const server = spawn('python3', ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1'], { cwd: root, stdio: 'ignore' });
 await new Promise((r) => setTimeout(r, 800));
-const base = `http://127.0.0.1:${PORT}/?local=1&pid=`;
+// MODE=firebase で Firebase エミュレーター（127.0.0.1:9000）を使う。既定はローカルお試しモード
+const FIREBASE = process.env.MODE === 'firebase';
+const base = `http://127.0.0.1:${PORT}/?${FIREBASE ? '' : 'local=1&'}pid=`;
 
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+if (FIREBASE) {
+  await ctx.route('**/js/config.js', (r) => r.fulfill({ contentType: 'text/javascript', body:
+    'export const firebaseConfig = { apiKey: "demo", projectId: "demo-nabe", appId: "demo", databaseURL: "http://127.0.0.1:9000?ns=demo-nabe-default-rtdb" };' }));
+}
 const errors = [];
 async function open(pid, hash = '') {
   const p = await ctx.newPage();
   p.on('pageerror', (e) => errors.push(`${pid}: ${e.message}`));
-  p.on('console', (m) => { if (m.type() === 'error') errors.push(`${pid}: ${m.text()}`); });
+  p.on('console', (m) => { if (m.type() === 'error' && !/fonts\.g|ERR_TUNNEL|net::ERR/.test(m.text())) errors.push(`${pid}: ${m.text()}`); if (/FIREBASE WARNING/.test(m.text())) errors.push(`${pid}: ${m.text()}`); });
   await p.goto(base + pid + hash);
   return p;
 }

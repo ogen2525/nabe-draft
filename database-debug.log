@@ -4,3 +4,8 @@ Picked up _JAVA_OPTIONS: -XX:+UnlockDiagnosticVMOptions -XX:DisableIntrinsic=_ba
 16:09:54.125 [main] INFO com.firebase.server.forge.App$ - Listening at 127.0.0.1:9000
 16:09:54.551 [NamespaceSystem-akka.actor.default-dispatcher-5] INFO com.firebase.core.namespace.NamespaceActor - demo-nabe-default-rtdb successfully activated FBKV (SurveyIdle(0)) wait: 100ms, init: 0ms
 16:09:54.759 [NamespaceSystem-blocking-namespace-operation-dispatcher-7] INFO com.firebase.core.namespace.StateManager - Namespace demo-nabe-default-rtdb status Active to Active
+16:13:25.783 [FirebaseWorkerPool-1-3] WARN com.firebase.core.persistence.backend.dummy.EmulatorMetadataPersistence - Multiple projectIds are not recommended in single project mode. Requested 
+namespace demo-nabe, but the emulator is configured for demo-nabe-default-rtdb. To 
+opt-out of single project mode add/set the singleProjectMode: false property in 
+the firebase.json emulators config. 
+16:13:25.791 [NamespaceSystem-akka.actor.default-dispatcher-9] INFO com.firebase.core.namespace.NamespaceActor - demo-nabe successfully activated FBKV (SurveyIdle(0)) wait: 3ms, init: 0ms
