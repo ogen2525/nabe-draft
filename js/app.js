@@ -211,7 +211,7 @@ function topView() {
         h('div', { class: 'grow' }, textInput('codeInput', { class: 'code-input', maxlength: 4, placeholder: 'ABCD', autocomplete: 'off', 'aria-label': '部屋コード' })),
         h('button', { onclick: () => { const c = ui.codeInput.trim().toUpperCase(); if (c) location.hash = c; } }, '入る'))),
     modeNote(),
-    h('p', { class: 'credit' }, '定番具材の写真：Wikimedia Commons（', h('a', { href: 'credits.html' }, '出典とライセンス'), '）'),
+    h('p', { class: 'credit' }, '定番具材の写真：Wikimedia Commons・Openverse（', h('a', { href: 'credits.html' }, '出典とライセンス'), '）'),
   ];
 }
 
