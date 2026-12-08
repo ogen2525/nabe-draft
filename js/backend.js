@@ -1,5 +1,7 @@
 // 部屋データの保存先。Firebase Realtime Database か、ローカルお試しモード（同じブラウザ内のタブ間）。
-// Backend = { kind, subscribe(code, cb) -> unsubscribe, transact(code, fn) -> Promise<room|null> }
+// Backend = { kind, subscribe(code, cb) -> unsubscribe, transact(code, fn) -> Promise<room|null>,
+//             subscribePhotos(code, cb(map)) -> unsubscribe, setPhoto(code, iid, dataUrl) -> Promise }
+// 写真は部屋本体と分けて photos/{code}/{iid} に置く（トランザクションのたびに画像を送らないため）
 // fn は normalize 済みの room（なければ null）を受け取り、新しい room / null / undefined(中止) を返す。
 import { firebaseConfig } from './config.js';
 import { normalize } from './logic.js';
@@ -28,7 +30,11 @@ function localBackend() {
   const key = (code) => 'nabe:room:' + code;
   const read = (code) => { const s = localStorage.getItem(key(code)); return s ? normalize(JSON.parse(s)) : null; };
   const notify = (code) => { for (const cb of subs.get(code) || []) cb(read(code)); };
-  ch.onmessage = (e) => notify(e.data);
+  const pkey = (code) => 'nabe:photos:' + code;
+  const readPhotos = (code) => JSON.parse(localStorage.getItem(pkey(code)) || '{}');
+  const psubs = new Map();
+  const notifyPhotos = (code) => { for (const cb of psubs.get(code) || []) cb(readPhotos(code)); };
+  ch.onmessage = (e) => (e.data.startsWith('photos:') ? notifyPhotos(e.data.slice(7)) : notify(e.data));
   return {
     kind: 'local',
     subscribe(code, cb) {
@@ -38,6 +44,11 @@ function localBackend() {
       return () => subs.get(code).delete(cb);
     },
     async transact(code, fn) {
+      // タブ間で読み→書きを直列化する（Firebase のトランザクション相当）
+      if (navigator.locks) return navigator.locks.request('nabe:' + code, () => this._transact(code, fn));
+      return this._transact(code, fn);
+    },
+    _transact(code, fn) {
       const out = fn(read(code));
       if (out === undefined) return read(code);
       const s = strip(out);
@@ -45,12 +56,22 @@ function localBackend() {
       ch.postMessage(code); notify(code);
       return read(code);
     },
+    subscribePhotos(code, cb) {
+      if (!psubs.has(code)) psubs.set(code, new Set());
+      psubs.get(code).add(cb);
+      queueMicrotask(() => cb(readPhotos(code)));
+      return () => psubs.get(code).delete(cb);
+    },
+    async setPhoto(code, iid, url) {
+      const m = readPhotos(code); m[iid] = url; localStorage.setItem(pkey(code), JSON.stringify(m));
+      ch.postMessage('photos:' + code); notifyPhotos(code);
+    },
   };
 }
 
 async function firebaseBackend() {
   const { initializeApp } = await import(FB + 'firebase-app.js');
-  const { getDatabase, ref, onValue, runTransaction } = await import(FB + 'firebase-database.js');
+  const { getDatabase, ref, onValue, runTransaction, set } = await import(FB + 'firebase-database.js');
   const db = getDatabase(initializeApp(firebaseConfig));
   return {
     kind: 'firebase',
@@ -63,5 +84,7 @@ async function firebaseBackend() {
       });
       return normalize(res.snapshot.val());
     },
+    subscribePhotos(code, cb) { return onValue(ref(db, 'photos/' + code), (snap) => cb(snap.val() || {})); },
+    setPhoto(code, iid, url) { return set(ref(db, `photos/${code}/${iid}`), url); },
   };
 }

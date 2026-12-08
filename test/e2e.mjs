@@ -60,9 +60,12 @@ try {
   assert.equal(await A.locator('b', { hasText: 'じろう' }).count(), 0, 'name must not be rendered as HTML');
   await A.getByText('<b>じろう</b>').waitFor();
 
+  await B.getByLabel('写真を付ける').setInputFiles(path.join(root, 'test/fixtures/photo.png'));
+  await B.locator('button.photo-pick img').waitFor();
   await B.getByLabel('追加する具材').fill('チョコ');
   await B.getByRole('button', { name: '追加', exact: true }).click();
   await A.getByText('チョコ').first().waitFor();
+  await A.locator('.chip:has-text("チョコ") img[src^="data:image/jpeg;base64,"]').waitFor();
   for (let i = 0; i < 3; i++) { await A.getByRole('button', { name: '減らす' }).click(); await A.waitForTimeout(80); }
   await B.getByText('2個').waitFor();
   await shot(A, '1-lobby');

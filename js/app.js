@@ -1,6 +1,8 @@
 import * as L from './logic.js';
 import { PRESETS } from './ingredients.js';
 import { getBackend } from './backend.js';
+import { PRESET_PHOTOS } from './photos.js';
+import { resizeToDataUrl, isPhoto } from './image.js';
 
 const qs = new URLSearchParams(location.search);
 const pid = qs.get('pid') || localStorage.getItem('nabe:pid') || (() => {
@@ -9,10 +11,10 @@ const pid = qs.get('pid') || localStorage.getItem('nabe:pid') || (() => {
 const EMOJIS = ['🍲', '🍫', '🍓', '🍌', '🍕', '🍙', '🧁', '🍰', '🥩', '🦑', '🐙', '🌶️', '🧄', '🥜', '🍬', '🍮', '❓'];
 const COLORS = ['#a4532b', '#4f7a3a', '#3a5f7a', '#8a4a8f', '#b8862a', '#b8322a', '#2f7a74', '#5a4636'];
 
-let backend, code = null, room = null, unsub = null;
+let backend, code = null, room = null, unsub = null, unsubPhotos = null, photos = {};
 const ui = {
   name: localStorage.getItem('nabe:name') || '', codeInput: '', newIng: '', newEmoji: '🍲',
-  potName: '', selected: null, lastRevealKey: undefined, resolving: '', error: '',
+  potName: '', newPhoto: null, busy: false, selected: null, lastRevealKey: undefined, resolving: '', error: '',
 };
 
 const $app = document.getElementById('app');
@@ -39,7 +41,18 @@ function avatar(id) {
   const order = Object.keys(room.players).sort((a, b) => room.players[a].joinedAt - room.players[b].joinedAt);
   return h('span', { class: 'avatar', style: `background:${COLORS[order.indexOf(id) % COLORS.length]}`, text: pname(id).slice(0, 1) });
 }
-function chip(iid) { const i = ing(iid); return h('span', { class: 'chip' }, i.emoji + ' ', i.name); }
+// 具材の見た目：定番は Commons の写真、オリジナルはアップロード写真、なければ絵文字
+function photoSrc(iid) {
+  const i = room && room.ingredients[iid];
+  if (!i) return null;
+  if (!i.by && PRESET_PHOTOS[i.name]) return PRESET_PHOTOS[i.name].src;
+  return isPhoto(photos[iid]) ? photos[iid] : null;
+}
+function pic(iid, cls = 'e') {
+  const src = photoSrc(iid);
+  return src ? h('img', { class: cls + ' ph', src, alt: '', loading: 'lazy', decoding: 'async' }) : h('span', { class: cls, text: ing(iid).emoji });
+}
+function chip(iid) { return h('span', { class: 'chip' }, pic(iid, 'ce'), ing(iid).name); }
 function toast(msg) {
   $toast.textContent = msg; $toast.hidden = false;
   clearTimeout(toast.t); toast.t = setTimeout(() => ($toast.hidden = true), 2200);
@@ -87,10 +100,13 @@ async function joinCurrent() {
 function route() {
   const c = location.hash.slice(1).toUpperCase();
   if (unsub) { unsub(); unsub = null; }
+  if (unsubPhotos) { unsubPhotos(); unsubPhotos = null; }
+  photos = {}; ui.newPhoto = null;
   room = null; ui.lastRevealKey = undefined; ui.selected = null; ui.error = ''; $overlay.hidden = true;
   if (/^[A-HJ-NP-Z2-9]{4}$/.test(c)) {
     code = c; render();
     unsub = backend.subscribe(code, onRoom);
+    unsubPhotos = backend.subscribePhotos(code, (m) => { photos = m || {}; if (room) render(); });
   } else { code = null; render(); }
 }
 
@@ -99,14 +115,17 @@ function onRoom(r) {
   if (r) {
     // 公開演出：最初の読み込みでは過去の公開は見せない
     const rk = r.draft && r.draft.reveal ? r.draft.reveal.key : null;
-    if (r.phase === 'lobby') ui.lastRevealKey = null;
+    if (r.phase === 'lobby') { ui.lastRevealKey = null; ui.potName = ''; }
     else if (ui.lastRevealKey === undefined) ui.lastRevealKey = rk;
     else if (rk && rk !== ui.lastRevealKey) { ui.lastRevealKey = rk; showReveal(r); }
     if (r.phase !== 'draft' || (ui.selected && r.draft.owned[ui.selected])) ui.selected = null;
     // 全員の指名がそろったら、どの端末でも解決を試みる（トランザクションで1回だけ反映）
     if (L.readyToResolve(r)) {
       const key = L.resolveKey(r);
-      if (ui.resolving !== key) { ui.resolving = key; act((x) => L.applyResolution(x, key)); }
+      if (ui.resolving !== key) {
+        ui.resolving = key;
+        act((x) => L.applyResolution(x, key)).then((res) => { if (!res) ui.resolving = ''; });
+      }
     }
   }
   render();
@@ -164,6 +183,7 @@ function topView() {
         h('div', { class: 'grow' }, textInput('codeInput', { class: 'code-input', maxlength: 4, placeholder: 'ABCD', autocomplete: 'off', 'aria-label': '部屋コード' })),
         h('button', { onclick: () => { const c = ui.codeInput.trim().toUpperCase(); if (c) location.hash = c; } }, '入る'))),
     modeNote(),
+    h('p', { class: 'credit' }, '定番具材の写真：Wikimedia Commons（', h('a', { href: 'credits.html' }, '出典とライセンス'), '）'),
   ];
 }
 
@@ -228,25 +248,43 @@ function lobbyView(me) {
     h('h3', { text: `具材リスト（${ingIds.length}種）` }),
     me ? h('div', { class: 'stack' },
       h('p', { class: 'muted small', style: 'margin:0', text: 'オリジナル具材を追加できます。ネタ具材も歓迎！' }),
-      h('form', { class: 'row', onsubmit: (e) => {
-        e.preventDefault();
-        const n = ui.newIng.trim(); if (!n) return;
-        if (Object.values(room.ingredients).some((i) => i.name === n)) return toast('同じ名前の具材があります');
-        ui.newIng = ''; act((r) => L.addIngredient(r, pid, n, ui.newEmoji)); render();
-      } },
-        h('select', { 'aria-label': '絵文字', onchange: (e) => (ui.newEmoji = e.target.value) },
-          EMOJIS.map((em) => h('option', { value: em, selected: em === ui.newEmoji, text: em }))),
+      h('form', { class: 'row', onsubmit: (e) => { e.preventDefault(); addCustom(); } },
+        ui.newPhoto
+          ? h('button', { type: 'button', class: 'photo-pick', 'aria-label': '写真を外す', title: '写真を外す', onclick: () => { ui.newPhoto = null; render(); } },
+            h('img', { src: ui.newPhoto, alt: '' }))
+          : h('select', { 'aria-label': '絵文字', onchange: (e) => (ui.newEmoji = e.target.value) },
+            EMOJIS.map((em) => h('option', { value: em, selected: em === ui.newEmoji, text: em }))),
+        h('label', { class: 'photo-btn', title: '写真を付ける' }, '📷',
+          h('input', { type: 'file', accept: 'image/*', class: 'visually-hidden', 'aria-label': '写真を付ける', onchange: async (e) => {
+            const f = e.target.files && e.target.files[0]; if (!f) return;
+            try { ui.newPhoto = await resizeToDataUrl(f); } catch (err) { console.error(err); toast('この画像は使えませんでした'); }
+            render();
+          } })),
         h('div', { class: 'grow' }, textInput('newIng', { maxlength: L.NAME_MAX, placeholder: '例：チョコレート', autocomplete: 'off', 'aria-label': '追加する具材' })),
-        h('button', { type: 'submit' }, '追加'))) : null,
-    custom.length ? h('div', { class: 'chips' }, custom.map((i) => h('span', { class: 'chip' }, ing(i).emoji + ' ', ing(i).name, h('span', { class: 'muted small', text: ` by ${pname(room.ingredients[i].by)}` })))) : null,
+        h('button', { type: 'submit', disabled: ui.busy }, '追加'))) : null,
+    custom.length ? h('div', { class: 'chips' }, custom.map((i) => h('span', { class: 'chip' }, pic(i, 'ce'), ing(i).name, h('span', { class: 'muted small', text: ` by ${pname(room.ingredients[i].by)}` })))) : null,
     h('details', {}, h('summary', { class: 'muted', text: '定番の具材を見る' }),
-      h('div', { class: 'grid', style: 'margin-top:10px' }, ingIds.filter((i) => !room.ingredients[i].by).map((i) => h('div', { class: 'ing' }, h('span', { class: 'e', text: ing(i).emoji }), ing(i).name))))));
+      h('div', { class: 'grid', style: 'margin-top:10px' }, ingIds.filter((i) => !room.ingredients[i].by).map((i) => h('div', { class: 'ing' }, pic(i), ing(i).name))))));
   out.push(modeNote());
   if (me) out.push(h('div', { class: 'dock' }, isHost
     ? h('div', {}, !can.ok ? h('p', { class: 'hint', text: can.reason }) : null,
       h('button', { class: 'primary wide', disabled: !can.ok, onclick: () => act((r) => L.startDraft(r, pid)) }, 'ドラフト会議を始める'))
     : h('p', { class: 'hint card', text: 'ホストが開始するのを待っています…' })));
   return out;
+}
+
+async function addCustom() {
+  const n = ui.newIng.trim(); if (!n || ui.busy) return;
+  if (Object.values(room.ingredients).some((i) => i.name === n)) return toast('同じ名前の具材があります');
+  const photo = ui.newPhoto;
+  ui.busy = true; render();
+  const r = await act((x) => L.addIngredient(x, pid, n, ui.newEmoji));
+  const iid = r && Object.keys(r.ingredients).find((k) => r.ingredients[k].name === n && r.ingredients[k].by === pid);
+  if (iid && photo) {
+    try { await backend.setPhoto(code, iid, photo); } catch (e) { console.error(e); toast('写真を保存できませんでした'); }
+  }
+  if (iid) { ui.newIng = ''; ui.newPhoto = null; } else toast('追加できませんでした');
+  ui.busy = false; render();
 }
 
 function myNabe(title) {
@@ -285,7 +323,7 @@ function draftView(me) {
       h('div', { class: 'grid' }, avail.map((iid) => h('button', {
         class: 'ing' + (cur === iid ? ' sel' : ''), 'aria-pressed': cur === iid ? 'true' : 'false',
         onclick: () => { ui.selected = iid; render(); },
-      }, h('span', { class: 'e', text: ing(iid).emoji }), ing(iid).name, room.ingredients[iid].by ? h('span', { class: 'custom', text: '★' }) : null)))));
+      }, pic(iid), ing(iid).name, room.ingredients[iid].by ? h('span', { class: 'custom', text: '★' }) : null)))));
     out.push(h('div', { class: 'dock' },
       pending ? h('p', { class: 'hint', text: `指名済み：${ing(pending).name}（全員そろうまで変更できます）` }) : null,
       h('button', { class: 'primary wide', disabled: !ui.selected || ui.selected === pending,
