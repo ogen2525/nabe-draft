@@ -4,3 +4,5 @@ Picked up _JAVA_OPTIONS: -XX:+UnlockDiagnosticVMOptions -XX:DisableIntrinsic=_ba
 16:22:10.051 [main] INFO com.firebase.server.forge.App$ - Listening at 127.0.0.1:9000
 16:22:10.676 [NamespaceSystem-akka.actor.default-dispatcher-4] INFO com.firebase.core.namespace.NamespaceActor - demo-nabe-default-rtdb successfully activated FBKV (SurveyIdle(0)) wait: 188ms, init: 0ms
 16:22:10.903 [NamespaceSystem-blocking-namespace-operation-dispatcher-6] INFO com.firebase.core.namespace.StateManager - Namespace demo-nabe-default-rtdb status Active to Active
+18:17:31.162 [Thread-0] INFO com.firebase.server.forge.App$ - Attempting graceful shutdown.
+18:17:31.186 [NamespaceSystem-akka.actor.default-dispatcher-39] INFO com.firebase.core.namespace.Terminator$Terminator - 1 actors left to terminate: demo-nabe-default-rtdb

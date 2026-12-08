@@ -9,11 +9,11 @@ UA = {'User-Agent': 'nabe-draft-photo-fetcher/1.0 (hobby game; contact via repos
 API = 'https://commons.wikimedia.org/w/api.php'
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TERMS = {
-  '白菜': 'Chinese cabbage', '長ねぎ': 'Allium fistulosum negi', '春菊': 'chrysanthemum greens', 'しいたけ': 'shiitake',
-  'えのき': 'enoki mushrooms', 'しめじ': 'bunashimeji', 'まいたけ': 'maitake', 'にんじん': 'carrots vegetable',
+  '白菜': 'Chinese cabbage', '長ねぎ': 'Allium fistulosum negi', '春菊': 'intitle:shungiku', 'しいたけ': 'shiitake',
+  'えのき': 'intitle:enoki', 'しめじ': 'bunashimeji', 'まいたけ': 'maitake', 'にんじん': 'carrots vegetable',
   '大根': 'daikon radish', '水菜': 'mizuna greens', 'もやし': 'mung bean sprouts', 'ニラ': 'garlic chives',
-  'キャベツ': 'cabbage vegetable', 'じゃがいも': 'potato tubers', 'かぼちゃ': 'kabocha squash', 'トマト': 'tomato fruit',
-  'ごぼう': 'gobo burdock', '豆腐': 'firm tofu', '厚揚げ': 'atsuage', '油揚げ': 'aburaage',
+  'キャベツ': 'intitle:cabbage head', 'じゃがいも': 'potato tubers', 'かぼちゃ': 'kabocha squash', 'トマト': 'tomato fruit',
+  'ごぼう': 'intitle:gobo', '豆腐': 'firm tofu', '厚揚げ': 'atsuage', '油揚げ': 'aburaage',
   'こんにゃく': 'konjac cake', '糸こんにゃく': 'shirataki noodles', '豚バラ': 'pork belly slices', '牛肉': 'sliced beef sukiyaki',
   '鶏もも': 'raw chicken thigh', '鶏つくね': 'tsukune', 'ラム肉': 'raw lamb meat', 'ソーセージ': 'sausage',
   '餃子': 'jiaozi dumplings', 'たら': 'cod fillet', '鮭': 'salmon fillet', 'ぶり': 'buri yellowtail fish', 'えび': 'raw shrimp',
@@ -23,17 +23,33 @@ TERMS = {
 }
 OK = re.compile(r'^(cc0|public domain|pd|cc[- ]by(-sa)?[- ]\d)', re.I)
 
+CACHE = os.environ.get('PHOTO_CACHE', '/tmp/nabe-photo-cache')
+
 def get(url, tries=6):
+    import time, urllib.error, hashlib
+    url = url.split('?')[0] if 'upload.wikimedia.org' in url or 'thumb.wikimedia.org' in url else url
+    cp = os.path.join(CACHE, hashlib.sha1(url.encode()).hexdigest())
+    if 'api.php' not in url and os.path.exists(cp):
+        return open(cp, 'rb').read()
+    if os.environ.get('PHOTO_OFFLINE') and 'api.php' not in url:
+        raise FileNotFoundError(url)
+    os.makedirs(CACHE, exist_ok=True)
+    data = _get(url, tries)
+    if 'api.php' not in url:
+        open(cp, 'wb').write(data)
+    return data
+
+def _get(url, tries):
     import time, urllib.error
     for k in range(tries):
         try:
-            time.sleep(2.5)
+            time.sleep(float(os.environ.get("PHOTO_DELAY", "4")))
             url = url.replace('https://thumb.wikimedia.org/', 'https://upload.wikimedia.org/')
             with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30) as r:
                 return r.read()
         except urllib.error.HTTPError as e:
             if e.code != 429 or k == tries - 1: raise
-            time.sleep(int(e.headers.get('Retry-After') or 0) or 20 * (k + 1))
+            time.sleep(int(e.headers.get('Retry-After') or 0) or 120 * (k + 1))
 
 def strip_tags(s):
     return html.unescape(re.sub(r'<[^>]+>', '', s or '')).strip()
@@ -77,8 +93,8 @@ def cmd_sheet(which='choice'):
     names = list(TERMS)
     if which == 'all':
         names = sys.argv[3].split(',')
-        cols, cells = 8, [(n, i) for n in names for i in range(len(cands[n]))]
-        cols = 8
+        cols, cells = 4, [(n, i) for n in names for i in range(min(4, len(cands[n])))]
+        cols = 4
     else:
         cols, cells = 9, [(n, choices.get(n, 0)) for n in names]
     S = 150
@@ -87,7 +103,10 @@ def cmd_sheet(which='choice'):
     for k, (n, i) in enumerate(cells):
         c = cands[n][i] if i < len(cands[n]) else None
         if not c: continue
-        im = square(get(c['thumb']), S - 4)
+        try:
+            im = square(get(c['thumb']), S - 4)
+        except Exception:
+            continue
         if which == 'all':
             r, col = names.index(n), i
         else:
@@ -106,7 +125,10 @@ def cmd_download():
     os.makedirs(os.path.join(ROOT, 'img/ingredients'), exist_ok=True)
     photos = {}
     for k, name in enumerate(TERMS):
-        c = cands[name][choices.get(name, 0)]
+        idx = choices.get(name, 0)
+        if idx is None:  # ふさわしい写真がない具材は絵文字で表示する
+            continue
+        c = cands[name][idx]
         fn = 'img/ingredients/p%02d.jpg' % k
         square(get(c['thumb']), 320).save(os.path.join(ROOT, fn), quality=78, optimize=True, progressive=True)
         photos[name] = {'src': fn, 'author': c['author'][:120], 'license': c['license'], 'page': c['page'], 'title': c['title']}

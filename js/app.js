@@ -28,7 +28,7 @@ function h(tag, props = {}, ...kids) {
     if (v == null || v === false) continue;
     if (k === 'class') el.className = v;
     else if (k === 'text') el.textContent = v;
-    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k.startsWith('on')) { const t = k.slice(2); el['_on' + t] = v; el.addEventListener(t, (e) => el['_on' + t](e)); }
     else if (k === 'value') el.value = v;
     else el.setAttribute(k, v === true ? '' : v);
   }
@@ -136,11 +136,39 @@ function render() {
   const active = document.activeElement;
   const keep = active && active.dataset ? active.dataset.keep : null;
   const sel = keep && active.selectionStart != null ? [active.selectionStart, active.selectionEnd] : null;
-  $app.replaceChildren(...[].concat(view()));
+  morphChildren($app, [].concat(view()).filter((n) => n != null && n !== false));
   if (keep) {
     const el = $app.querySelector(`[data-keep="${keep}"]`);
     if (el) { el.focus(); if (sel) try { el.setSelectionRange(...sel); } catch { /* noop */ } }
   }
+}
+
+// 画面全体を作り直さず、差分だけを既存の DOM に反映する（更新の瞬間のタップが空振りしないように）
+function morphChildren(parent, kids) {
+  const nodes = kids.map((k) => (k instanceof Node ? k : document.createTextNode(String(k))));
+  nodes.forEach((nu, i) => {
+    const old = parent.childNodes[i];
+    if (!old) parent.appendChild(nu); else morph(old, nu);
+  });
+  while (parent.childNodes.length > nodes.length) parent.lastChild.remove();
+}
+function morph(old, nu) {
+  if (old.nodeType !== nu.nodeType || old.nodeName !== nu.nodeName || (old.type && old.type !== nu.type)) { old.replaceWith(nu); return; }
+  if (old.nodeType === Node.TEXT_NODE) { if (old.nodeValue !== nu.nodeValue) old.nodeValue = nu.nodeValue; return; }
+  if (old.nodeType !== Node.ELEMENT_NODE) { old.replaceWith(nu); return; }
+  for (const a of [...old.attributes]) {
+    if (!nu.hasAttribute(a.name) && !(a.name === 'open' && old.nodeName === 'DETAILS')) old.removeAttribute(a.name);
+  }
+  for (const a of nu.attributes) if (old.getAttribute(a.name) !== a.value) old.setAttribute(a.name, a.value);
+  for (const k of Object.keys(old)) if (k.startsWith('_on') && !nu[k]) old[k] = () => {};
+  for (const k of Object.keys(nu)) if (k.startsWith('_on')) {
+    if (!old[k]) old.addEventListener(k.slice(3), (e) => old[k](e));
+    old[k] = nu[k];
+  }
+  if (old.nodeName === 'INPUT' && old.type !== 'file' && old !== document.activeElement && old.value !== nu.value) old.value = nu.value;
+  if ('disabled' in old) old.disabled = nu.disabled;
+  morphChildren(old, [...nu.childNodes]);
+  if (old.nodeName === 'SELECT') old.value = nu.value;
 }
 
 function view() {

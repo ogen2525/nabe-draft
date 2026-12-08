@@ -24,47 +24,65 @@ function strip(v) {
   return v === null ? undefined : v;
 }
 
-function localBackend() {
+async function localBackend() {
+  // 保存先は IndexedDB。読み→書きを1つの readwrite トランザクションで行うので、タブ間でも書き込みが失われない。
+  // 他タブへは BroadcastChannel で版番号(rev)付きのデータ本体を送る。
+  const db = await new Promise((ok, ng) => {
+    const req = indexedDB.open('nabe-local', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('kv');
+    req.onsuccess = () => ok(req.result); req.onerror = () => ng(req.error);
+  });
+  const tx = (key, fn) => new Promise((ok, ng) => {
+    const t = db.transaction('kv', 'readwrite'); const st = t.objectStore('kv');
+    let result;
+    const req = st.get(key);
+    req.onsuccess = () => {
+      const { value, write } = fn(req.result);
+      result = value;
+      if (write !== undefined) st.put(write, key);
+    };
+    t.oncomplete = () => ok(result); t.onerror = () => ng(t.error); t.onabort = () => ng(t.error);
+  });
   const ch = new BroadcastChannel('nabe');
-  const subs = new Map();
-  const key = (code) => 'nabe:room:' + code;
-  const read = (code) => { const s = localStorage.getItem(key(code)); return s ? normalize(JSON.parse(s)) : null; };
-  const notify = (code) => { for (const cb of subs.get(code) || []) cb(read(code)); };
-  const pkey = (code) => 'nabe:photos:' + code;
-  const readPhotos = (code) => JSON.parse(localStorage.getItem(pkey(code)) || '{}');
-  const psubs = new Map();
-  const notifyPhotos = (code) => { for (const cb of psubs.get(code) || []) cb(readPhotos(code)); };
-  ch.onmessage = (e) => (e.data.startsWith('photos:') ? notifyPhotos(e.data.slice(7)) : notify(e.data));
+  const subs = new Map(), psubs = new Map(), rev = new Map();
+  const emit = (map, code, v) => { for (const cb of map.get(code) || []) cb(v); };
+  ch.onmessage = ({ data: d }) => {
+    if (d.kind === 'photos') emit(psubs, d.code, d.map);
+    else if (d.kind === 'room' && d.rev > (rev.get(d.code) || 0)) { rev.set(d.code, d.rev); emit(subs, d.code, normalize(d.room)); }
+  };
+  const getEntry = (code) => tx('room:' + code, (cur) => ({ value: cur || { rev: 0, room: null } }));
   return {
     kind: 'local',
     subscribe(code, cb) {
       if (!subs.has(code)) subs.set(code, new Set());
       subs.get(code).add(cb);
-      queueMicrotask(() => cb(read(code)));
+      getEntry(code).then((e) => { if (e.rev >= (rev.get(code) || 0)) { rev.set(code, e.rev); cb(normalize(e.room)); } });
       return () => subs.get(code).delete(cb);
     },
     async transact(code, fn) {
-      // タブ間で読み→書きを直列化する（Firebase のトランザクション相当）
-      if (navigator.locks) return navigator.locks.request('nabe:' + code, () => this._transact(code, fn));
-      return this._transact(code, fn);
-    },
-    _transact(code, fn) {
-      const out = fn(read(code));
-      if (out === undefined) return read(code);
-      const s = strip(out);
-      if (s === undefined) localStorage.removeItem(key(code)); else localStorage.setItem(key(code), JSON.stringify(s));
-      ch.postMessage(code); notify(code);
-      return read(code);
+      const res = await tx('room:' + code, (cur) => {
+        const e = cur || { rev: 0, room: null };
+        const out = fn(normalize(e.room));
+        if (out === undefined) return { value: { changed: false, e } };
+        const next = { rev: e.rev + 1, room: strip(out) ?? null };
+        return { value: { changed: true, e: next }, write: next };
+      });
+      if (res.changed) {
+        ch.postMessage({ kind: 'room', code, ...res.e });
+        if (res.e.rev > (rev.get(code) || 0)) { rev.set(code, res.e.rev); emit(subs, code, normalize(res.e.room)); }
+      }
+      return normalize(res.e.room);
     },
     subscribePhotos(code, cb) {
       if (!psubs.has(code)) psubs.set(code, new Set());
       psubs.get(code).add(cb);
-      queueMicrotask(() => cb(readPhotos(code)));
+      tx('photos:' + code, (cur) => ({ value: cur || {} })).then(cb);
       return () => psubs.get(code).delete(cb);
     },
     async setPhoto(code, iid, url) {
-      const m = readPhotos(code); m[iid] = url; localStorage.setItem(pkey(code), JSON.stringify(m));
-      ch.postMessage('photos:' + code); notifyPhotos(code);
+      const m = await tx('photos:' + code, (cur) => { const n = { ...(cur || {}), [iid]: url }; return { value: n, write: n }; });
+      ch.postMessage({ kind: 'photos', code, map: m });
+      emit(psubs, code, m);
     },
   };
 }
