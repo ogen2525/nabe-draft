@@ -1,0 +1,64 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "rooms": {
+      "$code": {
+        ".read": "$code.matches(/^[A-HJ-NP-Z2-9]{4}$/)",
+        ".write": "$code.matches(/^[A-HJ-NP-Z2-9]{4}$/) && newData.exists()",
+        ".validate": "newData.hasChildren(['code', 'hostId', 'createdAt', 'phase', 'settings', 'players'])",
+        "code": { ".validate": "newData.val() === $code" },
+        "hostId": { ".validate": "newData.isString() && newData.val().length <= 40 && (!data.exists() || newData.val() === data.val())" },
+        "createdAt": { ".validate": "newData.isNumber() && (!data.exists() || newData.val() === data.val())" },
+        "phase": { ".validate": "newData.isString() && newData.val().matches(/^(lobby|draft|naming|voting|result)$/)" },
+        "settings": {
+          "picks": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 10" },
+          "$other": { ".validate": false }
+        },
+        "players": {
+          "$pid": {
+            ".validate": "$pid.length <= 40 && newData.hasChildren(['name', 'joinedAt'])",
+            "name": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 20" },
+            "joinedAt": { ".validate": "newData.isNumber()" },
+            "skipped": { ".validate": "newData.isBoolean()" },
+            "ready": { ".validate": "newData.isBoolean()" },
+            "potName": { ".validate": "newData.isString() && newData.val().length <= 30" },
+            "$other": { ".validate": false }
+          }
+        },
+        "ingredients": {
+          "$iid": {
+            ".validate": "$iid.length <= 8 && newData.hasChildren(['name', 'emoji'])",
+            "name": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 20" },
+            "emoji": { ".validate": "newData.isString() && newData.val().length <= 8" },
+            "by": { ".validate": "newData.isString() && newData.val().length <= 40" },
+            "$other": { ".validate": false }
+          }
+        },
+        "draft": {
+          ".validate": "newData.hasChildren(['round', 'attempt'])",
+          "round": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 10" },
+          "attempt": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 200" },
+          "pending": { "$pid": { ".validate": "$pid.length <= 40 && newData.isString() && newData.val().length <= 8" } },
+          "owned": { "$iid": { ".validate": "$iid.length <= 8 && newData.isString() && newData.val().length <= 40" } },
+          "reveal": {
+            "key": { ".validate": "newData.isString() && newData.val().length <= 8" },
+            "picks": { "$pid": { ".validate": "$pid.length <= 40 && newData.isString() && newData.val().length <= 8" } },
+            "contests": {
+              "$i": {
+                "iid": { ".validate": "newData.isString() && newData.val().length <= 8" },
+                "winner": { ".validate": "newData.isString() && newData.val().length <= 40" },
+                "contenders": { "$j": { ".validate": "newData.isString() && newData.val().length <= 40" } },
+                "$other": { ".validate": false }
+              }
+            },
+            "$other": { ".validate": false }
+          },
+          "$other": { ".validate": false }
+        },
+        "votes": { "$pid": { ".validate": "$pid.length <= 40 && newData.isString() && newData.val().length <= 40" } },
+        "$other": { ".validate": false }
+      }
+    }
+  }
+}
