@@ -10,7 +10,7 @@ export const TIME_LIMITS = [0, 30, 60, 90]; // 指名の制限時間（秒）。
 export const LOTTERY_LIMIT = 20; // くじ引きの制限時間（秒）
 export const LOTTERY_SHOW_MS = 7000; // 「せーの」から開封までの演出時間
 // 指名公開の演出時間（ミリ秒）。締め切りはこのぶん後ろにずらす
-export const revealMs = (n, conflict) => 1500 + 2500 * n + (conflict ? 2500 : 0);
+export const revealMs = (n, conflict) => 1500 + 2500 * n + (conflict ? 2500 : 1500);
 
 const clone = (o) => structuredClone(o);
 const asArray = (v) => (Array.isArray(v) ? v : v && typeof v === 'object' ? Object.keys(v).sort((a, b) => a - b).map((k) => v[k]) : []);

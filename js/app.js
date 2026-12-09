@@ -14,7 +14,7 @@ const COLORS = ['#a4532b', '#4f7a3a', '#3a5f7a', '#8a4a8f', '#b8862a', '#b8322a'
 let backend, code = null, room = null, unsub = null, unsubPhotos = null, photos = {};
 const ui = {
   name: localStorage.getItem('nabe:name') || '', codeInput: '', newIng: '', newEmoji: '🍲',
-  potName: '', newPhoto: null, busy: false, selected: null, lastRevealKey: undefined, resolving: '', error: '',
+  potName: '', newPhoto: null, busy: false, selected: null, lastRevealKey: undefined, lastResultKey: undefined, resolving: '', error: '', deadlineTimer: 0,
 };
 
 const $app = document.getElementById('app');
@@ -102,7 +102,7 @@ function route() {
   if (unsub) { unsub(); unsub = null; }
   if (unsubPhotos) { unsubPhotos(); unsubPhotos = null; }
   photos = {}; ui.newPhoto = null;
-  room = null; ui.lastRevealKey = undefined; ui.selected = null; ui.error = ''; $overlay.hidden = true;
+  room = null; ui.lastRevealKey = undefined; ui.lastResultKey = undefined; ui.selected = null; ui.error = ''; closeOverlay();
   if (/^[A-HJ-NP-Z2-9]{4}$/.test(c)) {
     code = c; render();
     unsub = backend.subscribe(code, onRoom);
@@ -114,29 +114,74 @@ function onRoom(r) {
   room = r;
   if (r) {
     // 公開演出：最初の読み込みでは過去の公開は見せない
-    const rk = r.draft && r.draft.reveal ? r.draft.reveal.key : null;
-    if (r.phase === 'lobby') { ui.lastRevealKey = null; ui.potName = ''; }
-    else if (ui.lastRevealKey === undefined) ui.lastRevealKey = rk;
-    else if (rk && rk !== ui.lastRevealKey) { ui.lastRevealKey = rk; showReveal(r); }
-    if (r.phase !== 'draft' || (ui.selected && r.draft.owned[ui.selected])) ui.selected = null;
-    // 全員の指名がそろったら、どの端末でも解決を試みる（トランザクションで1回だけ反映）
-    if (L.readyToResolve(r)) {
-      const key = L.resolveKey(r);
-      if (ui.resolving !== key) {
-        ui.resolving = key;
-        act((x) => L.applyResolution(x, key)).then((res) => { if (!res) ui.resolving = ''; });
-      }
+    const d = r.draft;
+    const rk = d && d.reveal ? d.reveal.key : null;
+    const tk = d && d.result ? d.result.key : null;
+    if (r.phase === 'lobby') { ui.lastRevealKey = null; ui.lastResultKey = null; ui.potName = ''; }
+    else if (ui.lastRevealKey === undefined) { ui.lastRevealKey = rk; ui.lastResultKey = tk; }
+    else {
+      if (tk && tk !== ui.lastResultKey) { ui.lastResultKey = tk; showLotteryResult(r); }
+      else if (rk && rk !== ui.lastRevealKey) { ui.lastRevealKey = rk; showReveal(r); }
+      if (rk) ui.lastRevealKey = rk;
     }
+    if (r.phase !== 'draft' || (ui.selected && r.draft.owned[ui.selected])) ui.selected = null;
+    // 全員そろったら、どの端末でも進行を試みる（トランザクションで1回だけ反映）
+    if (r.phase === 'draft') {
+      if (d.stage === 'pick' && L.readyToResolve(r)) advance('pick');
+      else if (d.stage === 'lottery' && L.lotteryReady(r)) advance('lottery');
+    }
+    scheduleDeadline();
   }
   render();
 }
+
+function advance(stage) {
+  const key = L.resolveKey(room);
+  const tag = stage + ':' + key;
+  if (ui.resolving === tag) return;
+  ui.resolving = tag;
+  act((x) => (stage === 'pick' ? L.applyResolution(x, key, backend.now()) : L.applyLottery(x, key, backend.now())))
+    .then((res) => { if (!res || L.resolveKey(res) === key && res.draft && res.draft.stage === stage) ui.resolving = ''; });
+}
+
+// 締め切りの瞬間に、時間切れの人の分をおまかせで確定させる
+function scheduleDeadline() {
+  clearTimeout(ui.deadlineTimer);
+  const d = room && room.phase === 'draft' ? room.draft : null;
+  if (!d || !(d.deadline > 0)) return;
+  const stage = d.stage;
+  const wait = Math.max(0, d.deadline - backend.now()) + 300;
+  ui.deadlineTimer = setTimeout(() => {
+    if (room && room.phase === 'draft' && room.draft.stage === stage && L.isOverdue(room, backend.now())) { ui.resolving = ''; advance(stage); }
+  }, Math.min(wait, 2 ** 31 - 1));
+}
+
+// 残り時間の表示（演出中は制限時間いっぱいで止めて見せる）
+function remainSec(d) {
+  const cap = d.stage === 'lottery' ? L.LOTTERY_LIMIT : room.settings.timeLimit;
+  return Math.max(0, Math.min(cap, Math.ceil((d.deadline - backend.now()) / 1000)));
+}
+function timerEl() {
+  const d = room.draft;
+  if (!(d.deadline > 0)) return null;
+  const sec = remainSec(d);
+  return h('span', { class: 'timer' + (sec <= 10 ? ' hurry' : ''), 'data-timer': '1', role: 'timer', 'aria-label': '残り時間' }, '⏱ ', h('b', { text: sec }), '秒');
+}
+setInterval(() => {
+  if (!room || room.phase !== 'draft' || !(room.draft.deadline > 0)) return;
+  const sec = remainSec(room.draft);
+  for (const el of document.querySelectorAll('[data-timer]')) {
+    const b = el.querySelector('b'); if (b && b.textContent !== String(sec)) b.textContent = sec;
+    el.classList.toggle('hurry', sec <= 10);
+  }
+}, 250);
 
 // ---------- 描画 ----------
 function render() {
   const active = document.activeElement;
   const keep = active && active.dataset ? active.dataset.keep : null;
   const sel = keep && active.selectionStart != null ? [active.selectionStart, active.selectionEnd] : null;
-  morphChildren($app, [].concat(view()).filter((n) => n != null && n !== false));
+  morphChildren($app, [view()].flat(Infinity).filter((n) => n != null && n !== false));
   if (keep) {
     const el = $app.querySelector(`[data-keep="${keep}"]`);
     if (el) { el.focus(); if (sel) try { el.setSelectionRange(...sel); } catch { /* noop */ } }
@@ -233,7 +278,7 @@ function playerList({ status, manage } = {}) {
       p.skipped ? h('span', { class: 'tag', text: 'スキップ' }) : status ? status(id) : null,
       manage && isHost && id !== pid && !p.skipped
         ? h('button', { class: 'tiny ghost danger', onclick: () => {
-          if (confirm(`${p.name} さんを${room.phase === 'lobby' ? '外し' : 'スキップし'}ますか？`)) act((r) => L.skipPlayer(r, pid, id));
+          if (confirm(`${p.name} さんを${room.phase === 'lobby' ? '外し' : 'スキップし'}ますか？`)) act((r) => L.skipPlayer(r, pid, id, backend.now()));
         } }, room.phase === 'lobby' ? '外す' : 'スキップ')
         : null);
   }));
@@ -271,6 +316,12 @@ function lobbyView(me) {
       h('b', { text: room.settings.picks }),
       h('button', { 'aria-label': '増やす', disabled: room.settings.picks >= 10, onclick: () => act((r) => L.setPicks(r, pid, r.settings.picks + 1)) }, '＋'))
       : h('b', { style: 'font-size:1.3rem', text: room.settings.picks + '個' })));
+  const lim = room.settings.timeLimit;
+  out.push(h('div', { class: 'card row', style: 'margin-top:14px;justify-content:space-between;flex-wrap:wrap' },
+    h('div', {}, h('h3', { style: 'margin:0', text: '指名の制限時間' }), h('span', { class: 'muted small', text: '時間切れはおまかせ指名' })),
+    isHost ? h('div', { class: 'seg', role: 'group', 'aria-label': '指名の制限時間' }, L.TIME_LIMITS.map((t) =>
+      h('button', { class: t === lim ? 'on' : '', 'aria-pressed': t === lim ? 'true' : 'false', onclick: () => act((r) => L.setTimeLimit(r, pid, t)) }, t ? t + '秒' : 'なし')))
+      : h('b', { style: 'font-size:1.3rem', text: lim ? lim + '秒' : 'なし' })));
   const custom = ingIds.filter((i) => room.ingredients[i].by);
   out.push(h('div', { class: 'card stack', style: 'margin-top:14px' },
     h('h3', { text: `具材リスト（${ingIds.length}種）` }),
@@ -296,7 +347,7 @@ function lobbyView(me) {
   out.push(modeNote());
   if (me) out.push(h('div', { class: 'dock' }, isHost
     ? h('div', {}, !can.ok ? h('p', { class: 'hint', text: can.reason }) : null,
-      h('button', { class: 'primary wide', disabled: !can.ok, onclick: () => act((r) => L.startDraft(r, pid)) }, 'ドラフト会議を始める'))
+      h('button', { class: 'primary wide', disabled: !can.ok, onclick: () => act((r) => L.startDraft(r, pid, backend.now())) }, 'ドラフト会議を始める'))
     : h('p', { class: 'hint card', text: 'ホストが開始するのを待っています…' })));
   return out;
 }
@@ -331,12 +382,14 @@ function othersPots() {
 
 function draftView(me) {
   const d = room.draft;
+  const out = [h('div', { class: 'sticky-top' }, bar('ドラフト会議', h('span', { class: 'pills' }, timerEl(),
+    h('span', { class: 'round-pill', text: `第${d.round}巡 / 全${room.settings.picks}巡` }))))];
+  out.push(myNabe(me.potName || `${me.name}の鍋`));
+  if (d.stage === 'lottery') return out.concat(lotteryView(me), othersPots());
   const need = L.needsPick(room);
   const iNeed = need.includes(pid);
   const pending = d.pending[pid];
   const picked = need.filter((id) => d.pending[id]).length;
-  const out = [h('div', { class: 'sticky-top' }, bar('ドラフト会議', h('span', { class: 'round-pill', text: `第${d.round}巡 / 全${room.settings.picks}巡` })))];
-  out.push(myNabe(me.potName || `${me.name}の鍋`));
   out.push(h('div', { class: 'card', style: 'margin-top:14px' },
     h('h3', { text: d.attempt > 0 ? `再指名中（${picked}/${need.length}人）` : `指名状況（${picked}/${need.length}人）` }),
     playerList({ manage: true, status: (id) => (!need.includes(id) ? h('span', { class: 'tag ok', text: '確定' })
@@ -348,6 +401,7 @@ function draftView(me) {
     const cur = ui.selected || pending;
     out.push(h('div', { class: 'card stack', style: 'margin-top:14px' },
       h('h3', { text: d.attempt > 0 ? '抽選に外れました…再指名してください' : '指名する具材を選んでください' }),
+      d.deadline > 0 ? h('p', { class: 'muted small', style: 'margin:0', text: '時間切れになると、残りの具材からおまかせで指名されます。' }) : null,
       h('div', { class: 'grid' }, avail.map((iid) => h('button', {
         class: 'ing' + (cur === iid ? ' sel' : ''), 'aria-pressed': cur === iid ? 'true' : 'false',
         onclick: () => { ui.selected = iid; render(); },
@@ -362,6 +416,29 @@ function draftView(me) {
   }
   out.push(othersPots());
   return out;
+}
+
+// 重複した具材のくじ引き：指名した人が自分で封筒を1つ選ぶ
+function lotteryView(me) {
+  const d = room.draft;
+  const mineLeft = d.lotteries.some((l) => l.contenders.includes(pid) && l.draws[pid] === undefined);
+  return [
+    h('p', { class: 'notice', style: 'margin-top:14px', text: mineLeft
+      ? '重複しました！封筒を1つ選んでください。全員が選んだら一斉に開封します。'
+      : '抽選中…全員が封筒を選んだら一斉に開封します。' }),
+    d.lotteries.map((l, li) => h('div', { class: 'card stack lot-card', style: 'margin-top:14px' },
+      h('div', { class: 'row' }, h('span', { class: 'lot-pic' }, pic(l.iid)),
+        h('div', { class: 'grow' }, h('h3', { text: `「${ing(l.iid).name}」抽選` }),
+          h('div', { class: 'muted small', text: l.contenders.map(pname).join(' ・ ') + ' が指名' }))),
+      h('div', { class: 'envelopes' }, l.contenders.map((_, env) => {
+        const owner = Object.keys(l.draws).find((p) => l.draws[p] === env);
+        const canDraw = !me.skipped && l.contenders.includes(pid) && l.draws[pid] === undefined && !owner;
+        return h('button', { class: 'envelope' + (owner ? ' taken' : '') + (owner === pid ? ' mine' : ''), disabled: !canDraw,
+          'aria-label': `封筒${env + 1}` + (owner ? `（${pname(owner)}）` : ''),
+          onclick: () => act((r) => L.drawEnvelope(r, pid, li, env)) },
+          h('span', { class: 'env-no', text: '交渉権' }), h('span', { class: 'env-name', text: owner ? pname(owner) : `${env + 1}` }));
+      })))),
+  ];
 }
 
 function namingView(me) {
@@ -423,40 +500,96 @@ function resultView() {
   return out;
 }
 
-// ---------- 公開演出 ----------
+// ---------- 公開演出（ドラフト会議の中継風。音声なし・字幕のみ） ----------
+let overlayTimers = [];
+function closeOverlay() {
+  overlayTimers.forEach(clearTimeout); overlayTimers = [];
+  $overlay.hidden = true; $overlay.replaceChildren();
+}
+function later(ms, fn) { overlayTimers.push(setTimeout(fn, ms)); }
+function stage(label, body) {
+  const skip = h('button', { class: 'skip', onclick: closeOverlay }, '閉じる ›');
+  $overlay.replaceChildren(h('div', { class: 'stage', role: 'dialog', 'aria-label': label, 'aria-live': 'polite' }, body, skip));
+  $overlay.hidden = false;
+}
+function bigPic(r, iid) {
+  const i = r.ingredients[iid];
+  const src = i && (!i.by && PRESET_PHOTOS[i.name] ? PRESET_PHOTOS[i.name].src : isPhoto(photos[iid]) ? photos[iid] : null);
+  return src ? h('img', { class: 'big-pic', src, alt: '' }) : h('span', { class: 'big-pic emoji', text: i ? i.emoji : '❓' });
+}
+
 function showReveal(r) {
+  overlayTimers.forEach(clearTimeout); overlayTimers = [];
   const rv = r.draft.reveal;
   const [round, attempt] = rv.key.split('-').map(Number);
-  const lostIds = new Set();
-  for (const c of rv.contests) for (const p of c.contenders) if (p !== c.winner) lostIds.add(p);
   const name = (id) => (r.players[id] ? r.players[id].name : '？');
-  const iname = (iid) => (r.ingredients[iid] ? `${r.ingredients[iid].emoji} ${r.ingredients[iid].name}` : '？');
-  const contests = rv.contests.map((c) => {
-    const lot = h('div', { class: 'lottery spin' }, h('span', { class: 'box', text: '🎰' }));
-    const box = h('div', { class: 'contest' },
-      h('div', { class: 'title', text: `競合！「${iname(c.iid)}」` }),
-      h('div', { class: 'muted small', text: c.contenders.map(name).join(' ・ ') + ' が指名' }), lot);
-    return { c, lot, box };
+  const iname = (iid) => (r.ingredients[iid] ? r.ingredients[iid].name : '？');
+  const order = Object.keys(rv.picks).sort((a, b) => ((r.players[a] || {}).joinedAt || 0) - ((r.players[b] || {}).joinedAt || 0));
+  const conflictOf = new Map(rv.conflicts.map((c) => [c.iid, c]));
+  const heading = `第${round}巡${attempt > 0 ? '（再指名）' : ''} 選択希望食材`;
+  const head = h('div', { class: 'st-head' }, h('span', { class: 'st-badge', text: 'ドラフト会議' }), h('span', { text: heading }));
+  const sub = h('div', { class: 'subtitle' });
+  const slot = h('div', { class: 'st-body' });
+  stage('指名公開', [head, slot, sub]);
+  const say = (t) => { sub.textContent = t; sub.classList.remove('in'); void sub.offsetWidth; sub.classList.add('in'); };
+  slot.replaceChildren(h('div', { class: 'st-title', text: heading }), h('div', { class: 'st-note', text: `${order.length}人の指名を発表します` }));
+  say(`それでは、第${round}巡${attempt > 0 ? '再指名' : ''}の選択希望食材を発表します。`);
+  order.forEach((id, i) => later(1500 + 2500 * i, () => {
+    const iid = rv.picks[id];
+    const auto = rv.auto && rv.auto[id];
+    slot.replaceChildren(h('div', { class: 'st-card' },
+      h('div', { class: 'st-who' }, h('small', { text: `第${round}巡 選択希望食材` }), name(id)),
+      h('div', { class: 'st-pick' }, bigPic(r, iid), h('div', { class: 'st-iname', text: iname(iid) })),
+      auto ? h('div', { class: 'st-auto', text: '⏱ 時間切れ・おまかせ指名' }) : null));
+    say(`${name(id)}、第${round}巡選択希望食材、「${iname(iid)}」${auto ? '（おまかせ）' : ''}`);
+  }));
+  later(1500 + 2500 * order.length, () => {
+    slot.replaceChildren(h('ul', { class: 'st-list' }, order.map((id) => {
+      const c = conflictOf.get(rv.picks[id]);
+      return h('li', { class: c ? 'dup' : '' }, h('span', { class: 'who', text: name(id) }),
+        h('span', { class: 'what', text: iname(rv.picks[id]) }), c ? h('span', { class: 'dup-tag', text: '重複' }) : null);
+    })));
+    if (rv.conflicts.length) say(rv.conflicts.map((c) => `「${iname(c.iid)}」は ${c.contenders.map(name).join('・')} が重複。抽選を行います。`).join(' '));
+    else say(attempt > 0 || round > 1 ? 'この巡の指名がすべて確定しました。' : '重複なし。全員の指名が確定しました。');
+    later(rv.conflicts.length ? 2500 : 1500, closeOverlay);
   });
-  const list = h('ul', {}, Object.keys(rv.picks).map((id, i) => h('li', { class: lostIds.has(id) && !contests.length ? 'lost' : '', style: `animation-delay:${i * 0.12}s`, 'data-pid': id },
-    h('span', { class: 'who', text: name(id) }), h('span', { class: 'what', text: iname(rv.picks[id]) }))));
-  const close = h('button', { class: 'primary wide', disabled: contests.length > 0, onclick: () => ($overlay.hidden = true) }, contests.length ? '抽選中…' : 'OK');
-  $overlay.replaceChildren(h('div', { class: 'reveal', role: 'dialog', 'aria-label': '指名結果' },
-    h('h2', { text: `第${round}巡 ${attempt > 0 ? '再指名 ' : ''}指名公開` }), list, contests.map((x) => x.box), close));
-  $overlay.hidden = false;
-  if (!contests.length) return;
-  const names = contests.map((x) => x.c.contenders.map(name));
-  let k = 0;
-  const timer = setInterval(() => { k++; contests.forEach((x, i) => (x.lot.textContent = '🎲 ' + names[i][k % names[i].length])); }, 90);
-  setTimeout(() => {
-    clearInterval(timer);
-    contests.forEach((x) => {
-      x.lot.classList.remove('spin'); x.box.classList.add('done');
-      x.lot.textContent = `🎉 ${name(x.c.winner)} さんが獲得！`;
+}
+
+// 抽選結果：「せーの」で一斉に封筒を開ける
+function showLotteryResult(r) {
+  overlayTimers.forEach(clearTimeout); overlayTimers = [];
+  const res = r.draft.result;
+  const name = (id) => (r.players[id] ? r.players[id].name : '？');
+  const iname = (iid) => (r.ingredients[iid] ? r.ingredients[iid].name : '？');
+  const sub = h('div', { class: 'subtitle' });
+  const say = (t) => { sub.textContent = t; sub.classList.remove('in'); void sub.offsetWidth; sub.classList.add('in'); };
+  const count = h('div', { class: 'countdown', text: '' });
+  const boards = res.contests.map((c) => {
+    const envs = c.contenders.map((_, env) => {
+      const who = Object.keys(c.draws).find((p) => c.draws[p] === env);
+      const flap = h('span', { class: 'env-result', text: '' });
+      const el = h('div', { class: 'envelope big' }, h('span', { class: 'env-no', text: '交渉権' }), h('span', { class: 'env-name', text: who ? name(who) : '—' }), flap);
+      return { el, flap, win: env === c.winEnv };
     });
-    for (const li of list.children) if (lostIds.has(li.dataset.pid)) li.classList.add('lost');
-    close.disabled = false; close.textContent = lostIds.has(pid) ? '残念…再指名へ' : 'OK';
-  }, 1800);
+    return { c, envs, el: h('div', { class: 'lot-board' },
+      h('div', { class: 'row', style: 'justify-content:center' }, bigPic(r, c.iid), h('div', { class: 'st-iname', text: `「${iname(c.iid)}」` })),
+      h('div', { class: 'envelopes' }, envs.map((e) => e.el))) };
+  });
+  stage('抽選結果', [h('div', { class: 'st-head' }, h('span', { class: 'st-badge', text: '抽選' }), h('span', { text: '交渉権確定の封筒は…' })),
+    h('div', { class: 'st-body' }, boards.map((b) => b.el), count), sub]);
+  say('封筒を一斉に開封します。せーの…');
+  ['3', '2', '1'].forEach((t, i) => later(800 + 800 * i, () => { count.textContent = t; count.classList.remove('pop'); void count.offsetWidth; count.classList.add('pop'); }));
+  later(3200, () => {
+    count.textContent = 'オープン！';
+    for (const b of boards) for (const e of b.envs) {
+      e.el.classList.add('open', e.win ? 'win' : 'lose');
+      e.flap.textContent = e.win ? '交渉権確定' : '残念';
+    }
+    say(res.contests.map((c) => `「${iname(c.iid)}」の交渉権は ${name(c.winner)} に決定！`).join(' '));
+  });
+  const lost = res.contests.some((c) => c.contenders.includes(pid) && c.winner !== pid);
+  later(5200, () => { if (lost) say('外れた人は、残りの具材から再指名してください。'); });
+  later(L.LOTTERY_SHOW_MS, closeOverlay);
 }
 
 // ---------- 起動 ----------

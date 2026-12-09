@@ -36,10 +36,12 @@ async function pick(p, name) {
   await p.locator('button.ing', { hasText: name }).click();
   await p.locator('.dock button.primary', { hasText: '指名する' }).click();
 }
-async function closeReveal(p) {
-  await p.locator('#overlay').waitFor({ state: 'visible' });
-  await p.locator('#overlay button:not([disabled])').click({ timeout: 5000 });
-  await p.locator('#overlay').waitFor({ state: 'hidden' });
+// 演出は自動で閉じるが、テストでは「閉じる」で飛ばす（間に合わなければ自動で閉じるのを待つ）
+async function closeReveal(p, text) {
+  await p.locator('#overlay .stage').waitFor({ state: 'visible', timeout: 15000 });
+  if (text) await p.locator('#overlay').getByText(text).first().waitFor({ timeout: 15000 });
+  await p.locator('#overlay .skip').click({ timeout: 2000 }).catch(() => {});
+  await p.locator('#overlay').waitFor({ state: 'hidden', timeout: 15000 });
 }
 
 try {
@@ -68,6 +70,8 @@ try {
   await A.locator('.chip:has-text("チョコ") img[src^="data:image/jpeg;base64,"]').waitFor();
   for (let i = 0; i < 3; i++) { await A.getByRole('button', { name: '減らす' }).click(); await A.waitForTimeout(80); }
   await B.getByText('2個').waitFor();
+  await A.getByRole('group', { name: '指名の制限時間' }).getByRole('button', { name: '30秒' }).click();
+  await B.getByText('30秒').waitFor();
   await shot(A, '1-lobby');
   await A.getByRole('button', { name: 'ドラフト会議を始める' }).click();
 
@@ -75,12 +79,26 @@ try {
   for (const p of [A, B, C]) await p.getByText('第1巡 / 全2巡').waitFor();
   await pick(A, '白菜'); await pick(B, '白菜');
   await shot(A, '2-draft');
+  await A.locator('.timer').waitFor();
   await pick(C, 'チョコ');
-  await A.locator('.contest').waitFor();
-  await shot(A, '3-lottery');
-  await A.locator('.contest.done').waitFor();
-  await shot(A, '3b-lottery-done');
-  for (const p of [A, B, C]) await closeReveal(p);
+  // A は発表演出を最後まで見る（1人ずつ発表 → 重複して抽選へ）
+  await A.locator('.st-who', { hasText: 'たろう' }).waitFor({ timeout: 8000 });
+  await shot(A, '3-reveal');
+  await A.locator('.st-list .dup-tag').first().waitFor({ timeout: 15000 });
+  await shot(A, '3b-reveal-summary');
+  await A.locator('#overlay').waitFor({ state: 'hidden', timeout: 8000 });
+  for (const p of [B, C]) await p.locator('#overlay').waitFor({ state: 'hidden', timeout: 10000 });
+  // くじ引き：A と B が封筒を選ぶ。C は見ているだけ
+  for (const p of [A, B, C]) await p.locator('.envelope').first().waitFor();
+  assert.equal(await C.locator('button.envelope:not([disabled])').count(), 0, 'non-contender cannot draw');
+  await A.locator('button.envelope:not([disabled])').first().click();
+  await B.locator('button.envelope', { hasText: 'たろう' }).waitFor();
+  await shot(B, '3c-envelopes');
+  await B.locator('button.envelope:not([disabled])').first().click();
+  await A.locator('.countdown').waitFor();
+  await A.locator('.envelope.open.win').waitFor({ timeout: 8000 });
+  await shot(A, '3d-lottery-open');
+  for (const p of [A, B, C]) await p.locator('#overlay').waitFor({ state: 'hidden', timeout: 10000 });
   const aLost = await A.getByText('抽選に外れました').count();
   const bLost = await B.getByText('抽選に外れました').count();
   assert.equal(aLost + bLost, 1, 'exactly one loser');
@@ -96,8 +114,10 @@ try {
   await C.reload();
   await C.getByText('第2巡 / 全2巡').waitFor();
   assert.equal(await C.locator('.nabe .chip', { hasText: 'チョコ' }).count(), 1, 'C keeps seat after reload');
-  await pick(C, '餅');
-  for (const p of [A, B, C]) await closeReveal(p);
+  // C は選ばずに時間切れ → おまかせ指名
+  await C.locator('.timer.hurry').waitFor({ timeout: 40000 });
+  await closeReveal(A, 'おまかせ指名');
+  await closeReveal(B); await closeReveal(C);
 
   // 命名
   for (const [p, n] of [[A, 'たろう鍋'], [B, 'はなこ鍋'], [C, '']]) {
