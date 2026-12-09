@@ -2,3 +2,4 @@ node_modules/
 .superpowers/
 test/shots/
 *-debug.log
+__pycache__/

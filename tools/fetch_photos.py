@@ -5,7 +5,7 @@
 import json, re, sys, urllib.parse, urllib.request, io, os, html
 from PIL import Image
 
-UA = {'User-Agent': 'nabe-draft-photo-fetcher/1.0 (hobby game; contact via repository)'}
+UA = {'User-Agent': 'nabe-draft-photo-fetcher/1.0 (https://github.com/ogen2525/nabe-draft)'}
 API = 'https://commons.wikimedia.org/w/api.php'
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TERMS = {

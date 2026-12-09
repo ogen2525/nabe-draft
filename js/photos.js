@@ -1,4 +1,4 @@
-// 定番具材の写真（Wikimedia Commons / Openverse）。tools/fetch_photos.py と tools/fetch_openverse.py が生成。出典は credits.html
+// 定番具材の写真（Wikimedia Commons / Openverse）。tools/ 以下のスクリプトが生成。出典は credits.html
 export const PRESET_PHOTOS = {
  "白菜": {
   "src": "img/ingredients/p00.jpg",
@@ -84,6 +84,20 @@ export const PRESET_PHOTOS = {
   "page": "https://commons.wikimedia.org/wiki/File:Garlic_chives_yellow.jpg",
   "title": "File:Garlic chives yellow.jpg"
  },
+ "キャベツ": {
+  "src": "img/ingredients/wm12.jpg",
+  "author": "CharlesPoterai",
+  "license": "CC BY-SA 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Fresh_green_cabbage_heads.jpg",
+  "title": "File:Fresh green cabbage heads.jpg"
+ },
+ "じゃがいも": {
+  "src": "img/ingredients/wm13.jpg",
+  "author": "Scott Bauer, USDA ARS",
+  "license": "Public domain",
+  "page": "https://commons.wikimedia.org/wiki/File:Patates.jpg",
+  "title": "File:Patates.jpg"
+ },
  "かぼちゃ": {
   "src": "img/ingredients/p14.jpg",
   "author": "Sdkb",
@@ -98,6 +112,20 @@ export const PRESET_PHOTOS = {
   "page": "https://commons.wikimedia.org/wiki/File:Solanum_lycopersicum_%27Idyll%27_(tomato),_fruit_(SaatPilot).jpg",
   "title": "File:Solanum lycopersicum 'Idyll' (tomato), fruit (SaatPilot).jpg"
  },
+ "ごぼう": {
+  "src": "img/ingredients/wm16.jpg",
+  "author": "국립국어원",
+  "license": "CC BY-SA 2.0 kr",
+  "page": "https://commons.wikimedia.org/wiki/File:Burdock_root.jpg",
+  "title": "File:Burdock root.jpg"
+ },
+ "豆腐": {
+  "src": "img/ingredients/wm17.jpg",
+  "author": "DryPot",
+  "license": "CC BY-SA 3.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Japanese_SilkyTofu_(Kinugoshi_Tofu).JPG",
+  "title": "File:Japanese SilkyTofu (Kinugoshi Tofu).JPG"
+ },
  "厚揚げ": {
   "src": "img/ingredients/p18.jpg",
   "author": "I (Potesara) took this photograph.",
@@ -111,6 +139,13 @@ export const PRESET_PHOTOS = {
   "license": "CC0",
   "page": "https://commons.wikimedia.org/wiki/File:%E6%B2%B9%E6%8F%9A%E3%81%92.jpg",
   "title": "File:油揚げ.jpg"
+ },
+ "こんにゃく": {
+  "src": "img/ingredients/wm20.jpg",
+  "author": "不明",
+  "license": "CC BY-SA 3.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Konnyaku.jpg",
+  "title": "File:Konnyaku.jpg"
  },
  "糸こんにゃく": {
   "src": "img/ingredients/p21.jpg",
@@ -265,6 +300,13 @@ export const PRESET_PHOTOS = {
   "license": "CC BY-SA 3.0",
   "page": "https://commons.wikimedia.org/wiki/File:Canna_noodles_(Canna_edulis).JPG",
   "title": "File:Canna noodles (Canna edulis).JPG"
+ },
+ "チーズ": {
+  "src": "img/ingredients/wm43.jpg",
+  "author": "Coyau",
+  "license": "CC BY-SA 3.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Camembert_de_Normandie_(AOP)_11.jpg",
+  "title": "File:Camembert de Normandie (AOP) 11.jpg"
  },
  "ゆで卵": {
   "src": "img/ingredients/ov44.jpg",
