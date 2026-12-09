@@ -38,33 +38,102 @@ test('round without conflicts gives everyone their pick', () => {
   assert.deepEqual(L.ownedBy(r, 'A'), [ids[0]]);
   assert.equal(r.draft.round, 2); assert.equal(r.draft.attempt, 0);
   assert.equal(r.draft.reveal.key, '1-0');
-  assert.deepEqual(r.draft.reveal.contests, []);
+  assert.deepEqual(r.draft.reveal.conflicts, []);
+  assert.equal(r.draft.stage, 'pick');
 });
 
-test('conflict: deterministic lottery, loser re-picks', () => {
+test('conflict: goes to lottery, contenders draw envelopes, deterministic winner', () => {
   let r = roomWith(['A', 'B', 'C']);
   const ids = iids(r);
   r = L.submitPick(r, 'A', ids[0]); r = L.submitPick(r, 'B', ids[0]); r = L.submitPick(r, 'C', ids[2]);
-  const r1 = L.applyResolution(r, '1-0');
-  const r2 = L.applyResolution(r, '1-0');
+  r = L.applyResolution(r, '1-0', 5000);
+  assert.equal(r.draft.stage, 'lottery');
+  assert.deepEqual(r.draft.reveal.conflicts, [{ iid: ids[0], contenders: ['A', 'B'] }]);
+  assert.equal(r.draft.owned[ids[0]], undefined);
+  assert.equal(r.draft.owned[ids[2]], 'C');
+  assert.deepEqual(L.needsPick(r), []);
+  // 封筒の制約
+  assert.deepEqual(L.drawEnvelope(r, 'C', 0, 0), r, 'non-contender cannot draw');
+  assert.deepEqual(L.drawEnvelope(r, 'A', 0, 2), r, 'out of range');
+  r = L.drawEnvelope(r, 'A', 0, 1);
+  assert.deepEqual(L.drawEnvelope(r, 'B', 0, 1), r, 'envelope already taken');
+  assert.deepEqual(L.drawEnvelope(r, 'A', 0, 0), r, 'cannot draw twice');
+  assert.equal(L.lotteryReady(r), false);
+  assert.deepEqual(L.applyLottery(r, '1-0', 6000), r, 'not ready, not overdue');
+  r = L.drawEnvelope(r, 'B', 0, 0);
+  assert.equal(L.lotteryReady(r), true);
+  const r1 = L.applyLottery(r, '1-0', 7000);
+  const r2 = L.applyLottery(r, '1-0', 7000);
   assert.deepEqual(r1, r2);
-  const c = r1.draft.reveal.contests[0];
-  assert.equal(c.iid, ids[0]); assert.deepEqual(c.contenders, ['A', 'B']);
+  const c = r1.draft.result.contests[0];
+  assert.equal(c.winner, ['B', 'A'][c.winEnv]);
+  assert.equal(r1.draft.owned[ids[0]], c.winner);
   const loser = c.winner === 'A' ? 'B' : 'A';
+  assert.equal(r1.draft.stage, 'pick');
   assert.deepEqual(L.needsPick(r1), [loser]);
   assert.equal(r1.draft.round, 1); assert.equal(r1.draft.attempt, 1);
-  // cannot pick an owned ingredient
-  assert.deepEqual(L.submitPick(r1, loser, ids[0]), r1);
-  // non-needing player cannot pick
-  assert.deepEqual(L.submitPick(r1, 'C', ids[5]), r1);
+  assert.equal(r1.draft.deadline, 7000 + L.LOTTERY_SHOW_MS + 60000);
+  assert.deepEqual(L.submitPick(r1, loser, ids[0]), r1, 'taken item');
+  assert.deepEqual(L.submitPick(r1, 'C', ids[5]), r1, 'C already has this round');
+  assert.deepEqual(L.applyLottery(r1, '1-0', 8000), r1, 'stale key');
+});
+
+test('time limit: deadline, auto pick on timeout, no limit when 0', () => {
+  let r = L.newRoom('ABCD', 'A', 'A', PRESETS, 0);
+  r = L.joinRoom(r, 'B', 'B', 1);
+  assert.equal(r.settings.timeLimit, 60);
+  assert.deepEqual(L.setTimeLimit(r, 'B', 30), r, 'host only');
+  assert.deepEqual(L.setTimeLimit(r, 'A', 45), r, 'allowed values only');
+  r = L.setTimeLimit(r, 'A', 30);
+  r = L.startDraft(r, 'A', 1000);
+  assert.equal(r.draft.deadline, 31000);
+  const ids = iids(r);
+  r = L.submitPick(r, 'A', ids[0]);
+  assert.deepEqual(L.applyResolution(r, '1-0', 30999), r, 'before deadline');
+  assert.equal(L.isOverdue(r, 31000), true);
+  const t = L.applyResolution(r, '1-0', 31000);
+  assert.deepEqual(t.draft.reveal.auto, { B: true });
+  assert.ok(t.draft.reveal.picks.B && t.draft.reveal.picks.B !== ids[0] || t.draft.stage === 'lottery');
+  assert.deepEqual(L.applyResolution(r, '1-0', 31000), t, 'auto pick deterministic');
+  if (t.draft.stage === 'pick') assert.equal(t.draft.deadline, 31000 + L.revealMs(2, false) + 30000);
+  // 無制限
+  let u = L.setTimeLimit(L.joinRoom(L.newRoom('ABCD', 'A', 'A', PRESETS, 0), 'B', 'B', 1), 'A', 0);
+  u = L.startDraft(u, 'A', 1000);
+  assert.equal(u.draft.deadline, 0);
+  assert.equal(L.isOverdue(u, 1e15), false);
+});
+
+test('lottery timeout auto-draws remaining envelopes', () => {
+  let r = roomWith(['A', 'B', 'C']);
+  const ids = iids(r);
+  for (const p of ['A', 'B', 'C']) r = L.submitPick(r, p, ids[3]);
+  r = L.applyResolution(r, '1-0', 1000);
+  assert.equal(r.draft.lotteries[0].contenders.length, 3);
+  assert.equal(r.draft.deadline, 1000 + L.revealMs(3, true) + L.LOTTERY_LIMIT * 1000);
+  r = L.drawEnvelope(r, 'B', 0, 0);
+  const t = L.applyLottery(r, '1-0', r.draft.deadline);
+  const c = t.draft.result.contests[0];
+  assert.equal(new Set(Object.values(c.draws)).size, 3);
+  assert.equal(c.draws.B, 0);
+  assert.deepEqual(L.needsPick(t).sort(), ['A', 'B', 'C'].filter((p) => p !== c.winner));
+});
+
+test('skip during lottery gives item to the remaining contender', () => {
+  let r = roomWith(['A', 'B', 'C'], 1);
+  const ids = iids(r);
+  r = L.submitPick(r, 'A', ids[0]); r = L.submitPick(r, 'B', ids[0]); r = L.submitPick(r, 'C', ids[1]);
+  r = L.applyResolution(r, '1-0', 1000);
+  r = L.skipPlayer(r, 'A', 'B', 2000);
+  assert.equal(r.draft.owned[ids[0]], 'A');
+  assert.equal(r.phase, 'naming');
 });
 
 test('applyResolution twice with same key applies once', () => {
   let r = roomWith(['A', 'B']);
   const ids = iids(r);
   r = L.submitPick(r, 'A', ids[0]); r = L.submitPick(r, 'B', ids[1]);
-  r = L.applyResolution(r, '1-0');
-  const again = L.applyResolution(r, '1-0');
+  r = L.applyResolution(r, '1-0', 1000);
+  const again = L.applyResolution(r, '1-0', 1e15);
   assert.deepEqual(again, r);
 });
 
@@ -171,12 +240,16 @@ test('addIngredient: lobby only, trims, length, dedupe', () => {
 
 test('normalize fills keys Firebase drops', () => {
   const r = L.normalize({ code: 'ABCD', hostId: 'A', phase: 'draft', createdAt: 1, settings: { picks: 2 },
-    players: { A: { name: 'A', joinedAt: 1 } }, draft: { round: 1, attempt: 0, reveal: { key: '1-0', contests: { 0: { iid: 'x', winner: 'A', contenders: { 0: 'A' } } } } } });
+    players: { A: { name: 'A', joinedAt: 1 } }, draft: { round: 1, attempt: 0, lotteries: { 0: { iid: 'x', contenders: { 0: 'A', 1: 'B' } } }, reveal: { key: '1-0', conflicts: { 0: { iid: 'x', contenders: { 0: 'A' } } } } } });
   assert.deepEqual(r.ingredients, {}); assert.deepEqual(r.votes, {});
   assert.deepEqual(r.draft.pending, {}); assert.deepEqual(r.draft.owned, {});
   assert.equal(r.players.A.skipped, false); assert.equal(r.players.A.potName, '');
-  assert.ok(Array.isArray(r.draft.reveal.contests));
-  assert.deepEqual(r.draft.reveal.contests[0].contenders, ['A']);
+  assert.ok(Array.isArray(r.draft.reveal.conflicts));
+  assert.deepEqual(r.draft.reveal.conflicts[0].contenders, ['A']);
   assert.deepEqual(r.draft.reveal.picks, {});
+  assert.deepEqual(r.draft.lotteries[0].contenders, ['A', 'B']);
+  assert.deepEqual(r.draft.lotteries[0].draws, {});
+  assert.equal(r.draft.stage, 'pick'); assert.equal(r.draft.deadline, 0); assert.equal(r.draft.result, null);
+  assert.equal(r.settings.timeLimit, 60);
   assert.equal(L.normalize(null), null);
 });

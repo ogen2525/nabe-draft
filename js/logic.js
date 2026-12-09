@@ -6,6 +6,11 @@ export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 8;
 export const NAME_MAX = 20;
 export const POT_NAME_MAX = 30;
+export const TIME_LIMITS = [0, 30, 60, 90]; // 指名の制限時間（秒）。0 は無制限
+export const LOTTERY_LIMIT = 20; // くじ引きの制限時間（秒）
+export const LOTTERY_SHOW_MS = 7000; // 「せーの」から開封までの演出時間
+// 指名公開の演出時間（ミリ秒）。締め切りはこのぶん後ろにずらす
+export const revealMs = (n, conflict) => 1500 + 2500 * n + (conflict ? 2500 : 0);
 
 const clone = (o) => structuredClone(o);
 const asArray = (v) => (Array.isArray(v) ? v : v && typeof v === 'object' ? Object.keys(v).sort((a, b) => a - b).map((k) => v[k]) : []);
@@ -47,13 +52,22 @@ export function normalize(room) {
   r.ingredients = r.ingredients || {};
   for (const i of Object.values(r.ingredients)) i.by = i.by || null;
   r.votes = r.votes || {};
+  r.settings.timeLimit = r.settings.timeLimit ?? 60;
   if (r.draft) {
-    r.draft.pending = r.draft.pending || {};
-    r.draft.owned = r.draft.owned || {};
-    if (r.draft.reveal) {
-      r.draft.reveal.picks = r.draft.reveal.picks || {};
-      r.draft.reveal.contests = asArray(r.draft.reveal.contests).map((c) => ({ ...c, contenders: asArray(c.contenders) }));
-    } else r.draft.reveal = null;
+    const d = r.draft;
+    d.stage = d.stage || 'pick';
+    d.deadline = d.deadline || 0;
+    d.pending = d.pending || {};
+    d.owned = d.owned || {};
+    d.lotteries = asArray(d.lotteries).map((l) => ({ ...l, contenders: asArray(l.contenders), draws: l.draws || {} }));
+    if (d.reveal) {
+      d.reveal.picks = d.reveal.picks || {};
+      d.reveal.auto = d.reveal.auto || {};
+      d.reveal.conflicts = asArray(d.reveal.conflicts).map((c) => ({ ...c, contenders: asArray(c.contenders) }));
+    } else d.reveal = null;
+    if (d.result) {
+      d.result.contests = asArray(d.result.contests).map((c) => ({ ...c, contenders: asArray(c.contenders), draws: c.draws || {} }));
+    } else d.result = null;
   } else r.draft = null;
   return r;
 }
@@ -62,7 +76,7 @@ export function newRoom(code, hostId, hostName, presets, now = Date.now()) {
   const ingredients = {};
   presets.forEach((p, i) => { ingredients['p' + String(i).padStart(2, '0')] = { name: p.name, emoji: p.emoji, by: null }; });
   return {
-    code, hostId, createdAt: now, phase: 'lobby', settings: { picks: 5 },
+    code, hostId, createdAt: now, phase: 'lobby', settings: { picks: 5, timeLimit: 60 },
     players: { [hostId]: { name: cleanName(hostName, NAME_MAX) || 'ホスト', joinedAt: now, skipped: false, potName: '', ready: false } },
     ingredients, draft: null, votes: {},
   };
@@ -84,6 +98,11 @@ export function joinRoom(room, pid, name, now = Date.now()) {
 export function setPicks(room, actor, n) {
   if (actor !== room.hostId || room.phase !== 'lobby' || !Number.isInteger(n) || n < 1 || n > 10) return room;
   const r = clone(room); r.settings.picks = n; return r;
+}
+
+export function setTimeLimit(room, actor, sec) {
+  if (actor !== room.hostId || room.phase !== 'lobby' || !TIME_LIMITS.includes(sec)) return room;
+  const r = clone(room); r.settings.timeLimit = sec; return r;
 }
 
 export function addIngredient(room, pid, name, emoji = '🍲') {
@@ -113,7 +132,7 @@ export function availableIngredients(room) {
 }
 
 export function needsPick(room) {
-  if (room.phase !== 'draft' || !room.draft) return [];
+  if (room.phase !== 'draft' || !room.draft || room.draft.stage !== 'pick') return [];
   return activePlayers(room).filter((pid) => ownedBy(room, pid).length < room.draft.round);
 }
 
@@ -127,13 +146,20 @@ export function canStart(room) {
   return { ok: true };
 }
 
-export function startDraft(room, actor = room.hostId) {
+export function startDraft(room, actor = room.hostId, now = Date.now()) {
   if (actor !== room.hostId || room.phase !== 'lobby' || !canStart(room).ok) return room;
   const r = clone(room);
   r.phase = 'draft';
-  r.draft = { round: 1, attempt: 0, pending: {}, owned: {}, reveal: null };
+  r.draft = { round: 1, attempt: 0, stage: 'pick', deadline: 0, pending: {}, owned: {}, lotteries: [], reveal: null, result: null };
+  setDeadline(r, now, 0);
   r.votes = {};
   return r;
+}
+
+// 指名の締め切り：演出時間 delay のあとから制限時間を数える。無制限なら 0
+function setDeadline(r, now, delay) {
+  const lim = r.settings.timeLimit;
+  r.draft.deadline = lim > 0 ? now + delay + lim * 1000 : 0;
 }
 
 export function submitPick(room, pid, iid) {
@@ -152,48 +178,113 @@ export function resolveKey(room) {
   return room.draft ? `${room.draft.round}-${room.draft.attempt}` : '';
 }
 
+export function isOverdue(room, now) {
+  return !!(room.draft && room.draft.deadline > 0 && now >= room.draft.deadline);
+}
+
 export function readyToResolve(room) {
   const need = needsPick(room);
   return need.length > 0 && need.every((pid) => room.draft.pending[pid]);
 }
 
-export function resolve(room) {
+// 全員の指名を公開する。時間切れの人には残りからランダムに自動指名する。重複があればくじ引きへ
+function resolvePicks(room, now) {
   const r = clone(room);
   const d = r.draft;
+  const key = resolveKey(room);
   const need = needsPick(room);
-  const byIid = {};
-  for (const pid of need) (byIid[d.pending[pid]] ||= []).push(pid);
-  const contests = [];
-  for (const iid of Object.keys(byIid).sort()) {
-    const cs = byIid[iid].sort();
-    let winner = cs[0];
-    if (cs.length > 1) {
-      const rnd = seededRandom(`${r.code}-${d.round}-${d.attempt}-${iid}`);
-      winner = cs[Math.floor(rnd() * cs.length)];
-      contests.push({ iid, contenders: cs, winner });
+  const avail = availableIngredients(room).sort();
+  const picks = {}, auto = {};
+  for (const pid of need) {
+    let iid = d.pending[pid];
+    if (!iid && avail.length) {
+      iid = avail[Math.floor(seededRandom(`${r.code}-${key}-auto-${pid}`)() * avail.length)];
+      auto[pid] = true;
     }
-    d.owned[iid] = winner;
+    if (iid) picks[pid] = iid;
   }
-  const picks = {};
-  for (const pid of need) picks[pid] = d.pending[pid];
-  d.reveal = { key: resolveKey(room), picks, contests };
+  const byIid = {};
+  for (const pid of Object.keys(picks).sort()) (byIid[picks[pid]] ||= []).push(pid);
+  const conflicts = [];
+  for (const iid of Object.keys(byIid).sort()) {
+    if (byIid[iid].length === 1) d.owned[iid] = byIid[iid][0];
+    else conflicts.push({ iid, contenders: byIid[iid] });
+  }
+  d.reveal = { key, picks, auto, conflicts };
   d.pending = {};
-  d.attempt += 1;
-  advanceDraft(r);
+  const shown = revealMs(Object.keys(picks).length, conflicts.length > 0);
+  if (conflicts.length) {
+    d.stage = 'lottery';
+    d.lotteries = conflicts.map((c) => ({ iid: c.iid, contenders: c.contenders, draws: {} }));
+    d.deadline = r.settings.timeLimit > 0 ? now + shown + LOTTERY_LIMIT * 1000 : 0;
+  } else {
+    d.attempt += 1;
+    advanceDraft(r);
+    if (r.phase === 'draft') setDeadline(r, now, shown);
+  }
   return r;
 }
 
 function advanceDraft(r) {
   const d = r.draft;
   if (needsPick(r).length === 0) {
-    if (d.round >= r.settings.picks) { r.phase = 'naming'; }
+    if (d.round >= r.settings.picks) { r.phase = 'naming'; d.deadline = 0; }
     else { d.round += 1; d.attempt = 0; }
   }
 }
 
-export function applyResolution(room, expectedKey) {
-  if (room.phase !== 'draft' || resolveKey(room) !== expectedKey || !readyToResolve(room)) return room;
-  return resolve(room);
+export function applyResolution(room, expectedKey, now = Date.now()) {
+  if (room.phase !== 'draft' || resolveKey(room) !== expectedKey) return room;
+  if (room.draft.stage !== 'pick' || needsPick(room).length === 0) return room;
+  if (!readyToResolve(room) && !isOverdue(room, now)) return room;
+  return resolvePicks(room, now);
+}
+
+// ---- くじ引き ----
+export function drawEnvelope(room, pid, li, env) {
+  const d = room.draft;
+  if (room.phase !== 'draft' || !d || d.stage !== 'lottery') return room;
+  const l = d.lotteries[li];
+  if (!l || !l.contenders.includes(pid) || l.draws[pid] !== undefined) return room;
+  if (!Number.isInteger(env) || env < 0 || env >= l.contenders.length || Object.values(l.draws).includes(env)) return room;
+  const r = clone(room); r.draft.lotteries[li].draws[pid] = env; return r;
+}
+
+export function lotteryReady(room) {
+  const d = room.draft;
+  return !!(d && d.stage === 'lottery' && d.lotteries.every((l) => l.contenders.every((p) => l.draws[p] !== undefined)));
+}
+
+export function applyLottery(room, expectedKey, now = Date.now()) {
+  if (room.phase !== 'draft' || resolveKey(room) !== expectedKey || room.draft.stage !== 'lottery') return room;
+  if (!lotteryReady(room) && !isOverdue(room, now)) return room;
+  const r = clone(room);
+  const d = r.draft;
+  const key = resolveKey(room);
+  const contests = d.lotteries.map((l) => {
+    const draws = { ...l.draws };
+    for (const p of l.contenders) {
+      if (draws[p] !== undefined) continue;
+      let e = 0; while (Object.values(draws).includes(e)) e++;
+      draws[p] = e; // 引かなかった人には残りの封筒を自動で割り当てる
+    }
+    const winEnv = Math.floor(seededRandom(`${r.code}-${key}-${l.iid}`)() * l.contenders.length);
+    const winner = l.contenders.find((p) => draws[p] === winEnv);
+    d.owned[l.iid] = winner;
+    return { iid: l.iid, contenders: l.contenders, draws, winner, winEnv };
+  });
+  d.result = { key, contests };
+  finishLottery(r, now, LOTTERY_SHOW_MS);
+  return r;
+}
+
+function finishLottery(r, now, delay) {
+  const d = r.draft;
+  d.lotteries = [];
+  d.stage = 'pick';
+  d.attempt += 1;
+  advanceDraft(r);
+  if (r.phase === 'draft') setDeadline(r, now, delay);
 }
 
 export function setPotName(room, pid, name) {
@@ -221,10 +312,12 @@ export function castVote(room, voter, target) {
 }
 
 // skip などで条件が満たされた場合も含め、次のフェーズに進める
-function checkPhase(r) {
+function checkPhase(r, now = Date.now()) {
   const act = activePlayers(r);
-  if (r.phase === 'draft') {
+  if (r.phase === 'draft' && r.draft.stage === 'pick') {
+    const before = resolveKey(r);
     if (needsPick(r).length === 0) advanceDraft(r);
+    if (r.phase === 'draft' && resolveKey(r) !== before) setDeadline(r, now, 0);
   } else if (r.phase === 'naming') {
     if (act.length > 0 && act.every((p) => r.players[p].ready)) r.phase = 'voting';
   }
@@ -234,17 +327,32 @@ function checkPhase(r) {
   }
 }
 
-export function skipPlayer(room, actor, target) {
+export function skipPlayer(room, actor, target, now = Date.now()) {
   if (actor !== room.hostId || actor === target || !room.players[target] || room.players[target].skipped) return room;
   if (room.phase === 'lobby') {
     const r = clone(room); delete r.players[target]; return r;
   }
   const r = clone(room);
   r.players[target].skipped = true;
-  if (r.draft) delete r.draft.pending[target];
+  if (r.draft) {
+    delete r.draft.pending[target];
+    if (r.draft.stage === 'lottery') {
+      // くじ引き中ならその人を外す。残りが1人なら、その人が獲得する
+      r.draft.lotteries = r.draft.lotteries.flatMap((l) => {
+        const cs = l.contenders.filter((p) => p !== target);
+        const draws = { ...l.draws }; delete draws[target];
+        if (cs.length === 1) { r.draft.owned[l.iid] = cs[0]; return []; }
+        if (cs.length === 0) return [];
+        // 封筒の数が減るので、番号が範囲外の引きは引き直しにする
+        for (const p of Object.keys(draws)) if (draws[p] >= cs.length) delete draws[p];
+        return [{ ...l, contenders: cs, draws }];
+      });
+      if (r.draft.lotteries.length === 0) finishLottery(r, now, 0);
+    }
+  }
   delete r.votes[target];
   for (const v of Object.keys(r.votes)) if (r.votes[v] === target) delete r.votes[v];
-  checkPhase(r);
+  checkPhase(r, now);
   return r;
 }
 

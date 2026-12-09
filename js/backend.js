@@ -1,6 +1,7 @@
 // 部屋データの保存先。Firebase Realtime Database か、ローカルお試しモード（同じブラウザ内のタブ間）。
 // Backend = { kind, subscribe(code, cb) -> unsubscribe, transact(code, fn) -> Promise<room|null>,
-//             subscribePhotos(code, cb(map)) -> unsubscribe, setPhoto(code, iid, dataUrl) -> Promise }
+//             subscribePhotos(code, cb(map)) -> unsubscribe, setPhoto(code, iid, dataUrl) -> Promise,
+//             now() -> サーバー時刻に補正した現在時刻(ms) }
 // 写真は部屋本体と分けて photos/{code}/{iid} に置く（トランザクションのたびに画像を送らないため）
 // fn は normalize 済みの room（なければ null）を受け取り、新しい room / null / undefined(中止) を返す。
 import { firebaseConfig } from './config.js';
@@ -53,6 +54,7 @@ async function localBackend() {
   const getEntry = (code) => tx('room:' + code, (cur) => ({ value: cur || { rev: 0, room: null } }));
   return {
     kind: 'local',
+    now: () => Date.now(),
     subscribe(code, cb) {
       if (!subs.has(code)) subs.set(code, new Set());
       subs.get(code).add(cb);
@@ -91,8 +93,12 @@ async function firebaseBackend() {
   const { initializeApp } = await import(FB + 'firebase-app.js');
   const { getDatabase, ref, onValue, runTransaction, set } = await import(FB + 'firebase-database.js');
   const db = getDatabase(initializeApp(firebaseConfig));
+  // 端末の時計のずれを、Firebase のサーバー時刻との差で補正する
+  let offset = 0;
+  onValue(ref(db, '.info/serverTimeOffset'), (snap) => { offset = snap.val() || 0; });
   return {
     kind: 'firebase',
+    now: () => Date.now() + offset,
     subscribe(code, cb) { return onValue(ref(db, 'rooms/' + code), (snap) => cb(normalize(snap.val()))); },
     async transact(code, fn) {
       // 初回はローカルキャッシュが空(null)で呼ばれることがある。null を返せばサーバー値で再実行される。
