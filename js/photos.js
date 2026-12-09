@@ -1,4 +1,4 @@
-// 定番具材の写真（Wikimedia Commons）。tools/fetch_photos.py が生成。出典は credits.html
+// 定番具材の写真（Wikimedia Commons / Openverse）。tools/fetch_photos.py と tools/fetch_openverse.py が生成。出典は credits.html
 export const PRESET_PHOTOS = {
  "白菜": {
   "src": "img/ingredients/p00.jpg",
@@ -41,6 +41,13 @@ export const PRESET_PHOTOS = {
   "license": "Public domain",
   "page": "https://commons.wikimedia.org/wiki/File:Hypsizygus_marmoreus_20101123_a.jpg",
   "title": "File:Hypsizygus marmoreus 20101123 a.jpg"
+ },
+ "まいたけ": {
+  "src": "img/ingredients/ov06.jpg",
+  "author": "Kim Christensen 1959",
+  "license": "Public domain",
+  "page": "https://www.flickr.com/photos/65943028@N03/53110821869",
+  "title": "Grifola frondosa (Maitake)02"
  },
  "にんじん": {
   "src": "img/ingredients/p07.jpg",
@@ -111,6 +118,13 @@ export const PRESET_PHOTOS = {
   "license": "CC BY-SA 4.0",
   "page": "https://commons.wikimedia.org/wiki/File:13_-_IMG_20150901_131413.jpg",
   "title": "File:13 - IMG 20150901 131413.jpg"
+ },
+ "豚バラ": {
+  "src": "img/ingredients/ov22.jpg",
+  "author": "jonolist",
+  "license": "CC BY-SA 2.0",
+  "page": "https://www.flickr.com/photos/46635911@N00/23331660034",
+  "title": "Christmas Pork Belly"
  },
  "牛肉": {
   "src": "img/ingredients/p23.jpg",
@@ -238,11 +252,25 @@ export const PRESET_PHOTOS = {
   "page": "https://commons.wikimedia.org/wiki/File:Noshimochi.kirimochi.kirimochi.kakumochi2.jpg",
   "title": "File:Noshimochi.kirimochi.kirimochi.kakumochi2.jpg"
  },
+ "うどん": {
+  "src": "img/ingredients/ov41.jpg",
+  "author": "Kanesue",
+  "license": "CC BY 2.0",
+  "page": "https://www.flickr.com/photos/36749444@N06/51776355321",
+  "title": "丸亀製麺 ぶっかけうどん Bukkake Udon"
+ },
  "春雨": {
   "src": "img/ingredients/p42.jpg",
   "author": "Michael Hermann",
   "license": "CC BY-SA 3.0",
   "page": "https://commons.wikimedia.org/wiki/File:Canna_noodles_(Canna_edulis).JPG",
   "title": "File:Canna noodles (Canna edulis).JPG"
+ },
+ "ゆで卵": {
+  "src": "img/ingredients/ov44.jpg",
+  "author": "jules:stonesoup",
+  "license": "CC BY 2.0",
+  "page": "https://www.flickr.com/photos/58367355@N00/51429041093",
+  "title": "Reliable Boiled Eggs"
  }
 };
