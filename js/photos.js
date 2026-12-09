@@ -1,4 +1,4 @@
-// 定番具材の写真（Wikimedia Commons / Openverse）。tools/fetch_photos.py と tools/fetch_openverse.py が生成。出典は credits.html
+// 定番具材の写真（Wikimedia Commons / Openverse）。tools/ 以下のスクリプトが生成。出典は credits.html
 export const PRESET_PHOTOS = {
  "白菜": {
   "src": "img/ingredients/p00.jpg",
@@ -29,11 +29,11 @@ export const PRESET_PHOTOS = {
   "title": "File:Shiitake (Lentinula edodes).jpg"
  },
  "えのき": {
-  "src": "img/ingredients/p04.jpg",
-  "author": "Enoki Mushroom",
-  "license": "CC BY-SA 4.0",
-  "page": "https://commons.wikimedia.org/wiki/File:Enoki_mushroom_Korean_sundubu-jjigae_(soft_tofu_stew).jpg",
-  "title": "File:Enoki mushroom Korean sundubu-jjigae (soft tofu stew).jpg"
+  "src": "img/ingredients/wm04.jpg",
+  "author": "Fumikas Sagisavas",
+  "license": "CC0",
+  "page": "https://commons.wikimedia.org/wiki/File:Flammulina_velutipes_~_Enoki.jpg",
+  "title": "File:Flammulina velutipes ~ Enoki.jpg"
  },
  "しめじ": {
   "src": "img/ingredients/p05.jpg",
@@ -183,7 +183,7 @@ export const PRESET_PHOTOS = {
   "title": "File:Tsukune (chicken meatballs) (16065642291).jpg"
  },
  "ラム肉": {
-  "src": "img/ingredients/p26.jpg",
+  "src": "img/ingredients/wm26.jpg",
   "author": "Photo by User:Salimfadhley",
   "license": "CC BY-SA 3.0",
   "page": "https://commons.wikimedia.org/wiki/File:Raw_lamb_cutlets_with_shredded_ginger_and_rosemary.jpg",
@@ -211,11 +211,11 @@ export const PRESET_PHOTOS = {
   "title": "File:Frozen cod fillet (20240124).jpg"
  },
  "鮭": {
-  "src": "img/ingredients/p30.jpg",
-  "author": "DanaTentis",
+  "src": "img/ingredients/wm30.jpg",
+  "author": "FULVIO_TOGNON",
   "license": "CC0",
-  "page": "https://commons.wikimedia.org/wiki/File:Grilled_plated_salmon_fillet_(cropped).jpg",
-  "title": "File:Grilled plated salmon fillet (cropped).jpg"
+  "page": "https://commons.wikimedia.org/wiki/File:Raw_salmon_fillets.jpg",
+  "title": "File:Raw salmon fillets.jpg"
  },
  "ぶり": {
   "src": "img/ingredients/p31.jpg",
@@ -295,11 +295,11 @@ export const PRESET_PHOTOS = {
   "title": "丸亀製麺 ぶっかけうどん Bukkake Udon"
  },
  "春雨": {
-  "src": "img/ingredients/p42.jpg",
-  "author": "Michael Hermann",
-  "license": "CC BY-SA 3.0",
-  "page": "https://commons.wikimedia.org/wiki/File:Canna_noodles_(Canna_edulis).JPG",
-  "title": "File:Canna noodles (Canna edulis).JPG"
+  "src": "img/ingredients/wm42.jpg",
+  "author": "François Nguyen",
+  "license": "CC BY 2.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Cellophane_noodles.jpg",
+  "title": "File:Cellophane noodles.jpg"
  },
  "チーズ": {
   "src": "img/ingredients/wm43.jpg",
