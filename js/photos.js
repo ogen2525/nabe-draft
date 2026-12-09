@@ -1,4 +1,4 @@
-// 定番具材の写真（Wikimedia Commons / Openverse）。tools/ 以下のスクリプトが生成。出典は credits.html
+// 定番具材の写真（Wikimedia Commons / Openverse）。tools/fetch_photos.py と tools/fetch_openverse.py が生成。出典は credits.html
 export const PRESET_PHOTOS = {
  "白菜": {
   "src": "img/ingredients/p00.jpg",
@@ -78,11 +78,11 @@ export const PRESET_PHOTOS = {
   "title": "File:Mung bean sprouts 1.jpg"
  },
  "ニラ": {
-  "src": "img/ingredients/p11.jpg",
-  "author": "Fumikas Sagisavas",
-  "license": "CC0",
-  "page": "https://commons.wikimedia.org/wiki/File:Garlic_chives_yellow.jpg",
-  "title": "File:Garlic chives yellow.jpg"
+  "src": "img/ingredients/wm11.jpg",
+  "author": "Mohamed Yahya",
+  "license": "CC BY-SA 2.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Garlic_chives_1.jpg",
+  "title": "File:Garlic chives 1.jpg"
  },
  "キャベツ": {
   "src": "img/ingredients/wm12.jpg",
@@ -176,11 +176,11 @@ export const PRESET_PHOTOS = {
   "title": "File:Raw chicken thighs.jpg"
  },
  "鶏つくね": {
-  "src": "img/ingredients/p25.jpg",
-  "author": "Syced",
-  "license": "CC0",
-  "page": "https://commons.wikimedia.org/wiki/File:%E3%81%A4%E3%81%8F%E3%81%AD%E3%80%81%E3%83%8D%E3%82%AE%E3%82%BD%E3%83%BC%E3%82%B9.jpg",
-  "title": "File:つくね、ネギソース.jpg"
+  "src": "img/ingredients/wm25.jpg",
+  "author": "Arnold Gatilao from Oakland, CA, USA",
+  "license": "CC BY 2.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Tsukune_(chicken_meatballs)_(16065642291).jpg",
+  "title": "File:Tsukune (chicken meatballs) (16065642291).jpg"
  },
  "ラム肉": {
   "src": "img/ingredients/p26.jpg",
@@ -232,11 +232,11 @@ export const PRESET_PHOTOS = {
   "title": "File:Liat Portal for Foodie Disorder - Fresh jumbo shrimp from San Francisco farmers market.jpg"
  },
  "かに": {
-  "src": "img/ingredients/p33.jpg",
-  "author": "Whoisjohngalt",
-  "license": "CC BY-SA 4.0",
-  "page": "https://commons.wikimedia.org/wiki/File:Frozen_Snow_Crab_Legs.jpg",
-  "title": "File:Frozen Snow Crab Legs.jpg"
+  "src": "img/ingredients/ov33.jpg",
+  "author": "Red Lobster Lover Joe twitter:RLLoverJoe",
+  "license": "Public domain",
+  "page": "https://www.flickr.com/photos/164188154@N05/54075463377",
+  "title": "Snow Crab Legs Tuesday - Steamed"
  },
  "ほたて": {
   "src": "img/ingredients/p34.jpg",
@@ -274,11 +274,11 @@ export const PRESET_PHOTOS = {
   "title": "File:Hanpen by yoppy.jpg"
  },
  "つみれ": {
-  "src": "img/ingredients/p39.jpg",
-  "author": "Alpha from Melbourne, Australia",
-  "license": "CC BY-SA 2.0",
-  "page": "https://commons.wikimedia.org/wiki/File:%E7%89%9B%E7%AD%8B%E4%B8%B8%E9%B1%BC%E4%B8%B8%E7%B1%B3%E7%B2%89_Beef_Tendon_Balls_and_Fish_Balls_with_Rice_Vermicelli_-_Pacific_BBQ_Cafe_(2692835532).jpg",
-  "title": "File:牛筋丸鱼丸米粉 Beef Tendon Balls and Fish Balls with Rice Vermicelli - Pacific BBQ Cafe (2692835532).jpg"
+  "src": "img/ingredients/ov39.jpg",
+  "author": "chooyutshing",
+  "license": "CC BY 2.0",
+  "page": "https://www.flickr.com/photos/25802865@N08/53590140731",
+  "title": "Fish Ball Soup"
  },
  "餅": {
   "src": "img/ingredients/p40.jpg",
