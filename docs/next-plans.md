@@ -4,7 +4,7 @@
 - 公開先：今は GitHub Pages。Firebase Hosting への移行はユーザーが自宅で行う予定（firebase.json に hosting 設定済み。手順は `npx firebase-tools login` → `npx firebase-tools deploy --only hosting,database --project nabe-draft` → 確認後にリポジトリを非公開に）。
 - データベースのルール：種類ごとの指名数・抽選・制限時間の項目を追加済み。本番に反映されていなければ、上の deploy かコンソールへの貼り付けが必要。
 - 写真：にんじん・じゃがいも・キャベツを Unsplash の写真に差し替え済み。続きはユーザーが Unsplash で選び、画像と写真ページのスクショ（撮影者名・タイトル）を送ってくれる。取り込みは `python3 tools/import_local.py 具材名 画像 作者 ページURL`。
-- イラスト：却下（Gemini・ChatGPT で土鍋と5具材を試作したが、イラスト化はしないことに決定）。下の「1. 具材イラスト」は進めない。具材は写真のまま。
+- イラスト：却下（Gemini・ChatGPT で土鍋と5具材を試作したが、イラスト化はしないことに決定。試作の画像は削除済みで、必要なら Git の履歴にある）。下の「1. 具材イラスト」は進めない。具材は写真のまま。
 
 ここに書いたものはまだ作っていない。進めるときに細部を決める。
 
