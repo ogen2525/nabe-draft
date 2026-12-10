@@ -253,3 +253,50 @@ test('normalize fills keys Firebase drops', () => {
   assert.equal(r.settings.timeLimit, 60);
   assert.equal(L.normalize(null), null);
 });
+
+test('quota: 種類ごとの指名数', () => {
+  let r = L.newRoom('ABCD', 'A', 'A', PRESETS, 1);
+  r = L.joinRoom(r, 'B', 'B', 2);
+  assert.equal(r.ingredients.p00.cat, 'yasai');
+  assert.deepEqual(L.setQuota(r, 'B', L.DEFAULT_QUOTA), r, 'host only');
+  assert.deepEqual(L.setQuota(r, 'A', { yasai: 6, niku: 0, sonota: 0 }), r, 'max 5 per cat');
+  assert.deepEqual(L.setQuota(r, 'A', { yasai: 0, niku: 0, sonota: 0 }), r, 'sum >= 1');
+  r = L.setQuota(r, 'A', { yasai: 1, niku: 1, sonota: 0 });
+  assert.equal(r.settings.picks, 2);
+  assert.deepEqual(L.setPicks(r, 'A', 4), r, 'picks follows quota');
+  r = L.startDraft(r, 'A', 1000);
+  const veg = Object.keys(r.ingredients).filter((i) => L.catOf(r, i) === 'yasai');
+  const meat = Object.keys(r.ingredients).filter((i) => L.catOf(r, i) === 'niku');
+  r = L.submitPick(r, 'A', veg[0]); r = L.submitPick(r, 'B', veg[1]);
+  r = L.applyResolution(r, '1-0', 2000);
+  assert.equal(r.draft.round, 2);
+  // 野菜はもう取れない
+  assert.equal(L.submitPick(r, 'A', veg[2]).draft.pending.A, undefined);
+  assert.ok(L.availableFor(r, 'A').every((i) => L.catOf(r, i) === 'niku'));
+  assert.deepEqual(L.remainingQuota(r, 'A'), { yasai: 0, niku: 1, sonota: 0 });
+  // 時間切れのおまかせ指名も残りの種類から
+  r = L.submitPick(r, 'B', meat[0]);
+  r = L.applyResolution(r, '2-0', r.draft.deadline + 1);
+  assert.ok(r.draft.reveal.auto.A);
+  assert.equal(L.catOf(r, r.draft.reveal.picks.A), 'niku');
+  assert.equal(r.phase, 'naming');
+});
+
+test('quota: 種類ごとに具材が足りないと開始できない', () => {
+  let r = L.newRoom('ABCD', 'A', 'A', PRESETS, 1);
+  r = L.joinRoom(r, 'B', 'B', 2);
+  r = L.setQuota(r, 'A', { yasai: 0, niku: 5, sonota: 5 });
+  assert.equal(L.canStart(r).ok, true); // 肉魚14 >= 10
+  for (const id of ['C', 'D']) r = L.joinRoom(r, id, id, 3);
+  assert.equal(L.canStart(r).ok, false); // 4人×5 = 20 > 14
+  assert.match(L.canStart(r).reason, /肉・魚介/);
+  r = L.addIngredient(r, 'A', 'ちくわぶ', '🍢', 'niku');
+  assert.equal(r.ingredients.c1.cat, 'niku');
+  assert.equal(L.addIngredient(r, 'A', 'X', '🍢', 'bad').ingredients.c2.cat, 'sonota');
+});
+
+test('quota: normalize は旧データを補う', () => {
+  const r = L.normalize({ code: 'ABCD', settings: { picks: 3 }, players: {}, ingredients: { p00: { name: 'x', emoji: 'y' } } });
+  assert.equal(r.settings.quota, null);
+  assert.equal(r.ingredients.p00.cat, 'sonota');
+});

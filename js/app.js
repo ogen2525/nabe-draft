@@ -1,5 +1,5 @@
 import * as L from './logic.js';
-import { PRESETS } from './ingredients.js';
+import { PRESETS, CATEGORIES } from './ingredients.js';
 import { getBackend } from './backend.js';
 import { PRESET_PHOTOS } from './photos.js';
 import { resizeToDataUrl, isPhoto } from './image.js';
@@ -13,7 +13,7 @@ const COLORS = ['#a4532b', '#4f7a3a', '#3a5f7a', '#8a4a8f', '#b8862a', '#b8322a'
 
 let backend, code = null, room = null, unsub = null, unsubPhotos = null, photos = {};
 const ui = {
-  name: localStorage.getItem('nabe:name') || '', codeInput: '', newIng: '', newEmoji: '🍲',
+  name: localStorage.getItem('nabe:name') || '', codeInput: '', newIng: '', newEmoji: '🍲', newCat: 'sonota',
   potName: '', newPhoto: null, busy: false, selected: null, lastRevealKey: undefined, lastResultKey: undefined, resolving: '', error: '', deadlineTimer: 0,
 };
 
@@ -212,6 +212,7 @@ function morph(old, nu) {
   }
   if (old.nodeName === 'INPUT' && old.type !== 'file' && old !== document.activeElement && old.value !== nu.value) old.value = nu.value;
   if ('disabled' in old) old.disabled = nu.disabled;
+  if (old.nodeName === 'INPUT' && old.type === 'checkbox') old.checked = nu.hasAttribute('checked');
   morphChildren(old, [...nu.childNodes]);
   if (old.nodeName === 'SELECT') old.value = nu.value;
 }
@@ -309,13 +310,27 @@ function lobbyView(me) {
         h('button', { class: 'primary wide', onclick: joinCurrent }, '参加する')]));
   }
   out.push(h('div', { class: 'card', style: 'margin-top:14px' }, h('h3', { text: `参加者（${nPlayers}/${L.MAX_PLAYERS}）` }), playerList({ manage: true })));
-  out.push(h('div', { class: 'card row', style: 'margin-top:14px;justify-content:space-between' },
-    h('div', {}, h('h3', { style: 'margin:0', text: '1人あたりの指名数' }), h('span', { class: 'muted small', text: `全${room.settings.picks}巡` })),
-    isHost ? h('div', { class: 'stepper' },
-      h('button', { 'aria-label': '減らす', disabled: room.settings.picks <= 1, onclick: () => act((r) => L.setPicks(r, pid, r.settings.picks - 1)) }, '−'),
-      h('b', { text: room.settings.picks }),
-      h('button', { 'aria-label': '増やす', disabled: room.settings.picks >= 10, onclick: () => act((r) => L.setPicks(r, pid, r.settings.picks + 1)) }, '＋'))
-      : h('b', { style: 'font-size:1.3rem', text: room.settings.picks + '個' })));
+  const quota = room.settings.quota;
+  const setQ = (c, v) => act((r) => L.setQuota(r, pid, { ...r.settings.quota, [c]: v }));
+  out.push(h('div', { class: 'card stack', style: 'margin-top:14px' },
+    h('div', { class: 'row', style: 'justify-content:space-between' },
+      h('div', {}, h('h3', { style: 'margin:0', text: '1人あたりの指名数' }), h('span', { class: 'muted small', text: `全${room.settings.picks}巡` })),
+      quota ? h('b', { style: 'font-size:1.3rem', text: `計${room.settings.picks}個` })
+        : isHost ? h('div', { class: 'stepper' },
+          h('button', { 'aria-label': '減らす', disabled: room.settings.picks <= 1, onclick: () => act((r) => L.setPicks(r, pid, r.settings.picks - 1)) }, '−'),
+          h('b', { text: room.settings.picks }),
+          h('button', { 'aria-label': '増やす', disabled: room.settings.picks >= 10, onclick: () => act((r) => L.setPicks(r, pid, r.settings.picks + 1)) }, '＋'))
+          : h('b', { style: 'font-size:1.3rem', text: room.settings.picks + '個' })),
+    isHost ? h('label', { class: 'switch' },
+      h('input', { type: 'checkbox', checked: !!quota, onchange: (e) => act((r) => L.setQuota(r, pid, e.target.checked ? L.DEFAULT_QUOTA : null)) }),
+      h('span', { text: '種類ごとに指名数を決める' })) : null,
+    quota ? h('div', { class: 'quota' }, CATEGORIES.map((c) => h('div', { class: 'row', style: 'justify-content:space-between' },
+      h('span', { text: c.label }),
+      isHost ? h('div', { class: 'stepper' },
+        h('button', { 'aria-label': `${c.label}を減らす`, disabled: quota[c.id] <= 0 || room.settings.picks <= 1, onclick: () => setQ(c.id, quota[c.id] - 1) }, '−'),
+        h('b', { text: quota[c.id] }),
+        h('button', { 'aria-label': `${c.label}を増やす`, disabled: quota[c.id] >= 5 || room.settings.picks >= 10, onclick: () => setQ(c.id, quota[c.id] + 1) }, '＋'))
+        : h('b', { text: quota[c.id] + '個' })))) : null));
   const lim = room.settings.timeLimit;
   out.push(h('div', { class: 'card row', style: 'margin-top:14px;justify-content:space-between;flex-wrap:wrap' },
     h('div', {}, h('h3', { style: 'margin:0', text: '指名の制限時間' }), h('span', { class: 'muted small', text: '時間切れはおまかせ指名' })),
@@ -340,10 +355,14 @@ function lobbyView(me) {
             render();
           } })),
         h('div', { class: 'grow' }, textInput('newIng', { maxlength: L.NAME_MAX, placeholder: '例：チョコレート', autocomplete: 'off', 'aria-label': '追加する具材' })),
-        h('button', { type: 'submit', disabled: ui.busy }, '追加'))) : null,
+        h('button', { type: 'submit', disabled: ui.busy }, '追加')),
+      h('div', { class: 'row small' }, h('span', { class: 'muted', text: '種類：' }),
+        h('div', { class: 'seg', role: 'group', 'aria-label': '新しい具材の種類' }, CATEGORIES.map((c) =>
+          h('button', { type: 'button', class: ui.newCat === c.id ? 'on' : '', 'aria-pressed': ui.newCat === c.id ? 'true' : 'false', onclick: () => { ui.newCat = c.id; render(); } }, c.short))))) : null,
     custom.length ? h('div', { class: 'chips' }, custom.map((i) => h('span', { class: 'chip' }, pic(i, 'ce'), ing(i).name, h('span', { class: 'muted small', text: ` by ${pname(room.ingredients[i].by)}` })))) : null,
     h('details', {}, h('summary', { class: 'muted', text: '定番の具材を見る' }),
-      h('div', { class: 'grid', style: 'margin-top:10px' }, ingIds.filter((i) => !room.ingredients[i].by).map((i) => h('div', { class: 'ing' }, pic(i), ing(i).name))))));
+      CATEGORIES.map((c) => [h('h4', { class: 'cat-head', text: c.label }),
+        h('div', { class: 'grid' }, ingIds.filter((i) => !room.ingredients[i].by && L.catOf(room, i) === c.id).map((i) => h('div', { class: 'ing' }, pic(i), ing(i).name)))]))));
   out.push(modeNote());
   if (me) out.push(h('div', { class: 'dock' }, isHost
     ? h('div', {}, !can.ok ? h('p', { class: 'hint', text: can.reason }) : null,
@@ -357,7 +376,7 @@ async function addCustom() {
   if (Object.values(room.ingredients).some((i) => i.name === n)) return toast('同じ名前の具材があります');
   const photo = ui.newPhoto;
   ui.busy = true; render();
-  const r = await act((x) => L.addIngredient(x, pid, n, ui.newEmoji));
+  const r = await act((x) => L.addIngredient(x, pid, n, ui.newEmoji, ui.newCat));
   const iid = r && Object.keys(r.ingredients).find((k) => r.ingredients[k].name === n && r.ingredients[k].by === pid);
   if (iid && photo) {
     try { await backend.setPhoto(code, iid, photo); } catch (e) { console.error(e); toast('写真を保存できませんでした'); }
@@ -397,15 +416,20 @@ function draftView(me) {
   if (me.skipped) {
     out.push(h('p', { class: 'notice', style: 'margin-top:14px', text: 'あなたはスキップされました。観戦モードです。' }));
   } else if (iNeed) {
-    const avail = L.availableIngredients(room);
+    const avail = L.availableFor(room, pid);
+    const left = L.remainingQuota(room, pid);
     const cur = ui.selected || pending;
+    const tile = (iid) => h('button', {
+      class: 'ing' + (cur === iid ? ' sel' : ''), 'aria-pressed': cur === iid ? 'true' : 'false',
+      onclick: () => { ui.selected = iid; render(); },
+    }, pic(iid), ing(iid).name, room.ingredients[iid].by ? h('span', { class: 'custom', text: '★' }) : null);
     out.push(h('div', { class: 'card stack', style: 'margin-top:14px' },
       h('h3', { text: d.attempt > 0 ? '抽選に外れました…再指名してください' : '指名する具材を選んでください' }),
       d.deadline > 0 ? h('p', { class: 'muted small', style: 'margin:0', text: '時間切れになると、残りの具材からおまかせで指名されます。' }) : null,
-      h('div', { class: 'grid' }, avail.map((iid) => h('button', {
-        class: 'ing' + (cur === iid ? ' sel' : ''), 'aria-pressed': cur === iid ? 'true' : 'false',
-        onclick: () => { ui.selected = iid; render(); },
-      }, pic(iid), ing(iid).name, room.ingredients[iid].by ? h('span', { class: 'custom', text: '★' }) : null)))));
+      left ? h('p', { class: 'quota-left' }, 'あと指名できる数：', CATEGORIES.map((c) => h('span', { class: 'qchip' + (left[c.id] > 0 ? '' : ' done'), text: `${c.short} ${left[c.id]}` }))) : null,
+      left ? CATEGORIES.filter((c) => left[c.id] > 0).map((c) => [h('h4', { class: 'cat-head', text: `${c.label}（あと${left[c.id]}個）` }),
+        h('div', { class: 'grid' }, avail.filter((i) => L.catOf(room, i) === c.id).map(tile))])
+        : h('div', { class: 'grid' }, avail.map(tile))));
     out.push(h('div', { class: 'dock' },
       pending ? h('p', { class: 'hint', text: `指名済み：${ing(pending).name}（全員そろうまで変更できます）` }) : null,
       h('button', { class: 'primary wide', disabled: !ui.selected || ui.selected === pending,

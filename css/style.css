@@ -245,3 +245,14 @@ button.envelope:disabled { opacity: 1; }
 .countdown { font-family: var(--mincho); font-weight: 800; font-size: 3rem; min-height: 1.3em; color: #c8a24a; }
 .countdown.pop { animation: pop .4s; }
 @keyframes slidein { from { transform: translateX(40px); opacity: 0; } }
+
+/* 種類ごとの指名数 */
+.switch { display: flex; align-items: center; gap: 8px; font-weight: 700; cursor: pointer; }
+.switch input { width: 20px; height: 20px; accent-color: var(--clay); }
+.quota { border-top: 1px dashed var(--line); padding-top: 8px; }
+.quota > .row + .row { margin-top: 6px; }
+.cat-head { font-size: .95rem; color: var(--clay); margin: 14px 0 8px; border-left: 4px solid var(--broth); padding-left: 8px; }
+.quota-left { margin: 0; font-size: .85rem; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.qchip { background: var(--clay); color: #fff8ee; border-radius: 999px; padding: 1px 9px; font-weight: 700; }
+.qchip.done { background: var(--line); color: var(--muted); }
+.seg button { font-size: inherit; }

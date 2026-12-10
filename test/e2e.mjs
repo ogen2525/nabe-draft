@@ -144,6 +144,19 @@ try {
   await B.getByText('ホストが開始するのを待っています').waitFor();
   await D.getByRole('button', { name: '参加する' }).waitFor();
 
+  // 種類ごとの指名数：ホストが設定すると全員に見え、指名画面が種類ごとに分かれる
+  await A.getByLabel('種類ごとに指名数を決める').check();
+  await B.locator('.quota').getByText('肉・魚介').waitFor();
+  await A.getByRole('button', { name: '豆腐・練り物・ほかを減らす' }).click();
+  await B.getByText('計4個').waitFor();
+  await A.getByRole('button', { name: 'ドラフト会議を始める' }).click();
+  await B.getByText('第1巡 / 全4巡').waitFor();
+  await B.locator('.cat-head', { hasText: '野菜・きのこ（あと2個）' }).waitFor();
+  assert.equal(await B.locator('.cat-head', { hasText: '豆腐' }).count(), 0, 'category with 0 quota hidden');
+  await shot(B, '6-quota-draft');
+  await pick(A, '白菜'); await pick(B, 'えのき'); await pick(C, '牛肉');
+  await A.locator('.cat-head', { hasText: '野菜・きのこ（あと1個）' }).waitFor({ timeout: 20000 });
+
   assert.deepEqual(errors, []);
   console.log('E2E PASS');
 } catch (e) {

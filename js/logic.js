@@ -6,6 +6,9 @@ export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 8;
 export const NAME_MAX = 20;
 export const POT_NAME_MAX = 30;
+export const CAT_IDS = ['yasai', 'niku', 'sonota']; // 具材の種類
+export const CAT_LABELS = { yasai: '野菜・きのこ', niku: '肉・魚介', sonota: '豆腐・練り物・ほか' };
+export const DEFAULT_QUOTA = { yasai: 2, niku: 2, sonota: 1 };
 export const TIME_LIMITS = [0, 30, 60, 90]; // 指名の制限時間（秒）。0 は無制限
 export const LOTTERY_LIMIT = 20; // くじ引きの制限時間（秒）
 export const LOTTERY_SHOW_MS = 7000; // 「せーの」から開封までの演出時間
@@ -50,9 +53,10 @@ export function normalize(room) {
     p.skipped = !!p.skipped; p.ready = !!p.ready; p.potName = p.potName || '';
   }
   r.ingredients = r.ingredients || {};
-  for (const i of Object.values(r.ingredients)) i.by = i.by || null;
+  for (const i of Object.values(r.ingredients)) { i.by = i.by || null; i.cat = CAT_IDS.includes(i.cat) ? i.cat : 'sonota'; }
   r.votes = r.votes || {};
   r.settings.timeLimit = r.settings.timeLimit ?? 60;
+  r.settings.quota = r.settings.quota ? { yasai: 0, niku: 0, sonota: 0, ...r.settings.quota } : null;
   if (r.draft) {
     const d = r.draft;
     d.stage = d.stage || 'pick';
@@ -74,9 +78,9 @@ export function normalize(room) {
 
 export function newRoom(code, hostId, hostName, presets, now = Date.now()) {
   const ingredients = {};
-  presets.forEach((p, i) => { ingredients['p' + String(i).padStart(2, '0')] = { name: p.name, emoji: p.emoji, by: null }; });
+  presets.forEach((p, i) => { ingredients['p' + String(i).padStart(2, '0')] = { name: p.name, emoji: p.emoji, by: null, cat: CAT_IDS.includes(p.cat) ? p.cat : 'sonota' }; });
   return {
-    code, hostId, createdAt: now, phase: 'lobby', settings: { picks: 5, timeLimit: 60 },
+    code, hostId, createdAt: now, phase: 'lobby', settings: { picks: 5, timeLimit: 60, quota: null },
     players: { [hostId]: { name: cleanName(hostName, NAME_MAX) || 'ホスト', joinedAt: now, skipped: false, potName: '', ready: false } },
     ingredients, draft: null, votes: {},
   };
@@ -96,8 +100,47 @@ export function joinRoom(room, pid, name, now = Date.now()) {
 }
 
 export function setPicks(room, actor, n) {
-  if (actor !== room.hostId || room.phase !== 'lobby' || !Number.isInteger(n) || n < 1 || n > 10) return room;
+  if (actor !== room.hostId || room.phase !== 'lobby' || room.settings.quota || !Number.isInteger(n) || n < 1 || n > 10) return room;
   const r = clone(room); r.settings.picks = n; return r;
+}
+
+// 種類ごとの指名数。null で「種類を問わない」に戻す。合計が全体の指名数になる
+export function setQuota(room, actor, quota) {
+  if (actor !== room.hostId || room.phase !== 'lobby') return room;
+  if (quota === null) {
+    if (!room.settings.quota) return room;
+    const r = clone(room); r.settings.quota = null; return r;
+  }
+  const q = {};
+  for (const c of CAT_IDS) {
+    const v = quota && quota[c];
+    if (!Number.isInteger(v) || v < 0 || v > 5) return room;
+    q[c] = v;
+  }
+  const sum = CAT_IDS.reduce((a, c) => a + q[c], 0);
+  if (sum < 1 || sum > 10) return room;
+  const r = clone(room); r.settings.quota = q; r.settings.picks = sum; return r;
+}
+
+export function catOf(room, iid) {
+  const i = room.ingredients[iid];
+  return i && CAT_IDS.includes(i.cat) ? i.cat : 'sonota';
+}
+
+// その人がまだ指名できる数（種類ごと）。種類を問わない設定なら null
+export function remainingQuota(room, pid) {
+  const q = room.settings.quota;
+  if (!q) return null;
+  const left = { ...q };
+  for (const iid of ownedBy(room, pid)) left[catOf(room, iid)] -= 1;
+  return left;
+}
+
+// その人が今指名できる具材
+export function availableFor(room, pid) {
+  const left = remainingQuota(room, pid);
+  const avail = availableIngredients(room);
+  return left ? avail.filter((iid) => left[catOf(room, iid)] > 0) : avail;
 }
 
 export function setTimeLimit(room, actor, sec) {
@@ -105,14 +148,14 @@ export function setTimeLimit(room, actor, sec) {
   const r = clone(room); r.settings.timeLimit = sec; return r;
 }
 
-export function addIngredient(room, pid, name, emoji = '🍲') {
+export function addIngredient(room, pid, name, emoji = '🍲', cat = 'sonota') {
   const n = cleanName(name, NAME_MAX);
   if (room.phase !== 'lobby' || !room.players[pid] || !n) return room;
   if (Object.values(room.ingredients).some((i) => i.name === n)) return room;
   if (Object.keys(room.ingredients).length >= 120) return room;
   const r = clone(room);
   let k = 1; while (r.ingredients['c' + k]) k++;
-  r.ingredients['c' + k] = { name: n, emoji: typeof emoji === 'string' && emoji.length <= 8 && emoji ? emoji : '🍲', by: pid };
+  r.ingredients['c' + k] = { name: n, emoji: typeof emoji === 'string' && emoji.length <= 8 && emoji ? emoji : '🍲', by: pid, cat: CAT_IDS.includes(cat) ? cat : 'sonota' };
   return r;
 }
 
@@ -143,6 +186,13 @@ export function canStart(room) {
   const need = n * room.settings.picks;
   const have = Object.keys(room.ingredients).length;
   if (have < need) return { ok: false, reason: `具材が足りません（${n}人×${room.settings.picks}個＝${need}個必要、いまは${have}個）` };
+  const q = room.settings.quota;
+  if (q) {
+    for (const c of CAT_IDS) {
+      const supply = Object.keys(room.ingredients).filter((iid) => catOf(room, iid) === c).length;
+      if (supply < n * q[c]) return { ok: false, reason: `「${CAT_LABELS[c]}」の具材が足りません（${n}人×${q[c]}個＝${n * q[c]}個必要、いまは${supply}個）` };
+    }
+  }
   return { ok: true };
 }
 
@@ -165,6 +215,7 @@ function setDeadline(r, now, delay) {
 export function submitPick(room, pid, iid) {
   if (room.phase !== 'draft' || !needsPick(room).includes(pid)) return room;
   if (!room.ingredients[iid] || room.draft.owned[iid]) return room;
+  if (!availableFor(room, pid).includes(iid)) return room;
   if (room.draft.pending[pid] === iid) return room;
   const r = clone(room); r.draft.pending[pid] = iid; return r;
 }
@@ -193,10 +244,14 @@ function resolvePicks(room, now) {
   const d = r.draft;
   const key = resolveKey(room);
   const need = needsPick(room);
-  const avail = availableIngredients(room).sort();
   const picks = {}, auto = {};
   for (const pid of need) {
     let iid = d.pending[pid];
+    // おまかせ指名は、ほかの人が指名済みの具材をなるべく避ける（無用な抽選を作らない）
+    const all = availableFor(room, pid).sort();
+    const taken = new Set([...Object.values(d.pending), ...Object.values(picks)]);
+    const free = all.filter((i) => !taken.has(i));
+    const avail = free.length ? free : all;
     if (!iid && avail.length) {
       iid = avail[Math.floor(seededRandom(`${r.code}-${key}-auto-${pid}`)() * avail.length)];
       auto[pid] = true;

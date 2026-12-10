@@ -32,11 +32,25 @@
           "picks": {
             ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 10"
           },
-          "$other": {
-            ".validate": false
-          },
           "timeLimit": {
             ".validate": "newData.isNumber() && (newData.val() === 0 || newData.val() === 30 || newData.val() === 60 || newData.val() === 90)"
+          },
+          "quota": {
+            "yasai": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 5"
+            },
+            "niku": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 5"
+            },
+            "sonota": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 5"
+            },
+            "$other": {
+              ".validate": false
+            }
+          },
+          "$other": {
+            ".validate": false
           }
         },
         "players": {
@@ -73,6 +87,9 @@
             },
             "by": {
               ".validate": "newData.isString() && newData.val().length <= 40"
+            },
+            "cat": {
+              ".validate": "newData.isString() && newData.val().matches(/^(yasai|niku|sonota)$/)"
             },
             "$other": {
               ".validate": false
