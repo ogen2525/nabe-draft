@@ -1,4 +1,4 @@
-// 定番具材の写真（Wikimedia Commons / Openverse）。tools/ 以下のスクリプトが生成。出典は credits.html
+// 定番具材の写真（Wikimedia Commons / Openverse / Unsplash）。tools/ 以下のスクリプトが生成。出典は credits.html
 export const PRESET_PHOTOS = {
  "白菜": {
   "src": "img/ingredients/p00.jpg",
@@ -50,11 +50,11 @@ export const PRESET_PHOTOS = {
   "title": "Grifola frondosa (Maitake)02"
  },
  "にんじん": {
-  "src": "img/ingredients/p07.jpg",
-  "author": "Stephen Ausmus",
-  "license": "Public domain",
-  "page": "https://commons.wikimedia.org/wiki/File:Carrots_of_many_colors.jpg",
-  "title": "File:Carrots of many colors.jpg"
+  "src": "img/ingredients/us_73e2d8.jpg",
+  "author": "Unsplash",
+  "license": "Unsplash License",
+  "page": "https://unsplash.com/",
+  "title": "にんじん（Unsplash）"
  },
  "大根": {
   "src": "img/ingredients/p08.jpg",
@@ -85,18 +85,18 @@ export const PRESET_PHOTOS = {
   "title": "File:Garlic chives 1.jpg"
  },
  "キャベツ": {
-  "src": "img/ingredients/wm12.jpg",
-  "author": "CharlesPoterai",
-  "license": "CC BY-SA 4.0",
-  "page": "https://commons.wikimedia.org/wiki/File:Fresh_green_cabbage_heads.jpg",
-  "title": "File:Fresh green cabbage heads.jpg"
+  "src": "img/ingredients/us_0639aa.jpg",
+  "author": "Unsplash",
+  "license": "Unsplash License",
+  "page": "https://unsplash.com/",
+  "title": "キャベツ（Unsplash）"
  },
  "じゃがいも": {
-  "src": "img/ingredients/wm13.jpg",
-  "author": "Scott Bauer, USDA ARS",
-  "license": "Public domain",
-  "page": "https://commons.wikimedia.org/wiki/File:Patates.jpg",
-  "title": "File:Patates.jpg"
+  "src": "img/ingredients/us_e2ce6e.jpg",
+  "author": "Unsplash",
+  "license": "Unsplash License",
+  "page": "https://unsplash.com/",
+  "title": "じゃがいも（Unsplash）"
  },
  "かぼちゃ": {
   "src": "img/ingredients/p14.jpg",

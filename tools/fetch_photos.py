@@ -149,7 +149,7 @@ def write_credits(photos):
 <style>.cr{{list-style:none;padding:0}}.cr li{{display:flex;gap:12px;padding:10px 0;border-bottom:1px dashed var(--line);font-size:.85rem;line-height:1.5;overflow-wrap:anywhere}}.cr img{{border-radius:8px;object-fit:cover;flex:none}}.cr a{{color:var(--clay-2)}}</style>
 </head><body><main>
 <div class="bar"><h2>写真の出典</h2><a class="code" href="./">← ゲームへ戻る</a></div>
-<p class="muted">定番具材の写真は <a href="https://commons.wikimedia.org/">Wikimedia Commons</a> と <a href="https://openverse.org/">Openverse</a>（主に Flickr）から、各ライセンスに従って利用しています。
+<p class="muted">定番具材の写真は <a href="https://commons.wikimedia.org/">Wikimedia Commons</a>・<a href="https://openverse.org/">Openverse</a>（主に Flickr）・<a href="https://unsplash.com/">Unsplash</a> から、各ライセンスに従って利用しています。
 正方形に切り抜き、縮小しています（CC BY-SA の写真の改変版は同じ CC BY-SA ライセンスで提供します）。</p>
 <ul class="cr">{rows}</ul>
 </main></body></html>
