@@ -53,7 +53,7 @@ export const PRESET_PHOTOS = {
   "src": "img/ingredients/us_73e2d8.jpg",
   "author": "Unsplash",
   "license": "Unsplash License",
-  "page": "https://unsplash.com/",
+  "page": "https://unsplash.com/photos/IZq1FV87qpM",
   "title": "にんじん（Unsplash）"
  },
  "大根": {
@@ -88,14 +88,14 @@ export const PRESET_PHOTOS = {
   "src": "img/ingredients/us_0639aa.jpg",
   "author": "Unsplash",
   "license": "Unsplash License",
-  "page": "https://unsplash.com/",
+  "page": "https://unsplash.com/photos/gofXEm3c_Ho",
   "title": "キャベツ（Unsplash）"
  },
  "じゃがいも": {
   "src": "img/ingredients/us_e2ce6e.jpg",
   "author": "Unsplash",
   "license": "Unsplash License",
-  "page": "https://unsplash.com/",
+  "page": "https://unsplash.com/photos/B0s3Xndk6tw",
   "title": "じゃがいも（Unsplash）"
  },
  "かぼちゃ": {
