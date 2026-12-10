@@ -1,4 +1,14 @@
 {
   "database": { "rules": "database.rules.json" },
+  "hosting": {
+    "public": ".",
+    "ignore": [
+      "firebase.json", "database.rules.json", "package.json", "package-lock.json", "README.md",
+      "**/.*", "**/node_modules/**", "**/*.log", "docs/**", "test/**", "tools/**"
+    ],
+    "headers": [
+      { "source": "img/**", "headers": [{ "key": "Cache-Control", "value": "public, max-age=604800" }] }
+    ]
+  },
   "emulators": { "database": { "port": 9000 }, "ui": { "enabled": false } }
 }
