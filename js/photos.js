@@ -51,10 +51,10 @@ export const PRESET_PHOTOS = {
  },
  "にんじん": {
   "src": "img/ingredients/us_73e2d8.jpg",
-  "author": "Unsplash",
+  "author": "Nick Fewings",
   "license": "Unsplash License",
   "page": "https://unsplash.com/photos/IZq1FV87qpM",
-  "title": "にんじん（Unsplash）"
+  "title": "緑の上と葉を持つニンジンの山"
  },
  "大根": {
   "src": "img/ingredients/p08.jpg",
@@ -86,17 +86,17 @@ export const PRESET_PHOTOS = {
  },
  "キャベツ": {
   "src": "img/ingredients/us_0639aa.jpg",
-  "author": "Unsplash",
+  "author": "shilpa poonattil",
   "license": "Unsplash License",
   "page": "https://unsplash.com/photos/gofXEm3c_Ho",
-  "title": "キャベツ（Unsplash）"
+  "title": "青リンゴの山の隣にキャベツでいっぱいのバスケット"
  },
  "じゃがいも": {
   "src": "img/ingredients/us_e2ce6e.jpg",
-  "author": "Unsplash",
+  "author": "Lars Blankers",
   "license": "Unsplash License",
   "page": "https://unsplash.com/photos/B0s3Xndk6tw",
-  "title": "じゃがいも（Unsplash）"
+  "title": "ブラウンポテトロット"
  },
  "かぼちゃ": {
   "src": "img/ingredients/p14.jpg",
